@@ -102,7 +102,7 @@ test("provider failure rolls back one product without discarding healthy replace
     assert.equal(output.forecastHourly.hours[0].temperature, 29);
 });
 
-test("Surge binary-body-mode JSON bytes are decoded and stale bodyBytes removed", async t => {
+test("JSON in bodyBytes is decoded and stale bodyBytes removed", async t => {
     t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => ({ metadata: { providerName: "彩云天气" }, temperature: 27 }));
     const input = response();
     input.bodyBytes = new TextEncoder().encode(input.body);
@@ -110,6 +110,33 @@ test("Surge binary-body-mode JSON bytes are decoded and stale bodyBytes removed"
     const output = await Response(request("currentWeather"), input);
     assert.equal(JSON.parse(output.body).currentWeather.temperature, 27);
     assert.equal(output.bodyBytes, undefined);
+});
+
+test("Surge WK3 JSON in a binary-mode body view is decoded with its original byte boundaries", async t => {
+    const provider = t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => ({ metadata: { providerName: "彩云天气" }, temperature: 27 }));
+    const input = response();
+    const encoded = new TextEncoder().encode(`!${input.body}!`);
+    input.body = encoded.subarray(1, encoded.length - 1);
+    const output = await Response(request("currentWeather"), input);
+    const body = JSON.parse(output.body);
+    assert.equal(provider.mock.callCount(), 1);
+    assert.equal(body.currentWeather.temperature, 27);
+    assert.deepEqual(body.unknownRoot, appleBody().unknownRoot);
+    assert.equal(output.headers.ETag, undefined);
+    assert.equal(output.headers["Cache-Control"], "no-store");
+});
+
+test("invalid UTF-8 in binary WK3 JSON keeps the original bytes and validator", async t => {
+    const provider = t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => assert.fail("unexpected provider request"));
+    const invalid = new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x30, 0x7d]);
+    for (const field of ["body", "bodyBytes"]) {
+        const input = response();
+        input[field] = invalid;
+        const output = await Response(request("currentWeather"), input);
+        assert.equal(output[field], invalid);
+        assert.equal(output.headers.ETag, "old");
+    }
+    assert.equal(provider.mock.callCount(), 0);
 });
 
 test("provider's unavailable result preserves usable Apple data and attribution", async t => {

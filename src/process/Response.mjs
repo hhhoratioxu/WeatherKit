@@ -70,17 +70,19 @@ export async function Response($request, $response) {
             break;
         case "text/json":
         case "application/json": {
-            // v3 天气的 JSON 可能因 binary-body-mode 以 bodyBytes 到达；仅 200 且可解析时处理，否则原样透传。
-            // v3 weather JSON may arrive as bodyBytes under binary-body-mode; process only 200 and parseable bodies, else pass through.
+            // Surge 将二进制正文放在 body，部分客户端使用 bodyBytes。
+            // Surge passes binary payloads in body; other clients may use bodyBytes.
             const isWeatherKit3JSON = url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v3/weather/");
-            let rawText;
             let skipDefaultWrite = false;
             if (isWeatherKit3JSON) {
                 if ($response.status !== 200) break;
-                // JSON 最多 4 MiB；超限、非对象或解析失败均原样透传 / JSON is capped at 4 MiB; oversize, non-object or parse failures pass through untouched.
-                rawText = $response.bodyBytes ? new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array($response.bodyBytes)) : $response.body;
-                if ((typeof rawText === "string" ? rawText.length : 0) > 4 * 1024 * 1024) break;
+                const rawBody = $response.bodyBytes ?? $response.body;
                 try {
+                    let rawText = rawBody;
+                    if (ArrayBuffer.isView(rawBody) || rawBody instanceof ArrayBuffer) {
+                        rawText = new TextDecoder("utf-8", { fatal: true }).decode(rawBody);
+                    }
+                    if (typeof rawText !== "string" || rawText.length > 4 * 1024 * 1024) break;
                     body = JSON.parse(rawText);
                 } catch {
                     break;
