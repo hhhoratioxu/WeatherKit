@@ -102,15 +102,23 @@ test("provider failure rolls back one product without discarding healthy replace
     assert.equal(output.forecastHourly.hours[0].temperature, 29);
 });
 
-test("Surge binary-body-mode JSON bytes are decoded and stale bodyBytes removed", async t => {
-    t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => ({ metadata: { providerName: "彩云天气" }, temperature: 27 }));
-    const input = response();
-    input.bodyBytes = new TextEncoder().encode(input.body);
-    input.body = "stale";
-    const output = await Response(request("currentWeather"), input);
-    assert.equal(JSON.parse(output.body).currentWeather.temperature, 27);
-    assert.equal(output.bodyBytes, undefined);
-});
+for (const key of ["body", "bodyBytes"]) {
+    test(`WK3 JSON decodes an offset ${key} view without copying it`, async t => {
+        t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => ({ metadata: { providerName: "彩云天气" }, temperature: 27 }));
+        const decode = t.mock.method(TextDecoder.prototype, "decode");
+        const input = response();
+        const encoded = new TextEncoder().encode(input.body);
+        const buffer = new Uint8Array(encoded.length + 2).fill(255);
+        buffer.set(encoded, 1);
+        const bytes = buffer.subarray(1, -1);
+        input.body = "stale";
+        input[key] = bytes;
+        const output = await Response(request("currentWeather"), input);
+        assert.ok(decode.mock.calls[0]?.arguments[0] === bytes, "decoder receives the original view");
+        assert.equal(JSON.parse(output.body).currentWeather.temperature, 27);
+        assert.equal(output.bodyBytes, undefined);
+    });
+}
 
 test("provider's unavailable result preserves usable Apple data and attribution", async t => {
     t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => ({ metadata: { providerName: "彩云天气", temporarilyUnavailable: true } }));
@@ -120,12 +128,32 @@ test("provider's unavailable result preserves usable Apple data and attribution"
     assert.equal(output.currentWeather.temperature, 20);
 });
 
-test("unselected products and unknown roots pass through byte-identical", async () => {
+test("unselected products pass through with no JSON parsing or reserialization", async t => {
     globalThis.$argument.DataSets = ["forecastPeriodic"];
     const input = response();
+    const originalBody = input.body;
+    const parse = t.mock.method(JSON, "parse");
+    const stringify = t.mock.method(JSON, "stringify");
     const output = await Response(request(), input);
-    assert.equal(output.body, input.body);
+    assert.equal(output.body, originalBody);
     assert.equal(output.headers.ETag, "old");
+    assert.ok(parse.mock.calls.every(call => call.arguments[0] !== originalBody));
+    assert.ok(stringify.mock.calls.every(call => call.arguments[0]?.unknownRoot === undefined));
+});
+
+test("failed provider backfill preserves the original body without output serialization", async t => {
+    t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => {
+        throw new Error("offline fixture");
+    });
+    const apple = appleBody();
+    delete apple.currentWeather;
+    const input = response(apple);
+    const originalBody = input.body;
+    const stringify = t.mock.method(JSON, "stringify");
+    const output = await Response(request("currentWeather"), input);
+    assert.equal(output.body, originalBody);
+    assert.equal(output.headers.ETag, "old");
+    assert.ok(stringify.mock.calls.every(call => call.arguments[0]?.unknownRoot === undefined));
 });
 
 test("EAQI's unsupported CO sub-index does not roll back the whole AQ product", async t => {
@@ -178,6 +206,14 @@ test("malformed/error/oversized JSON responses are returned untouched without pr
         { ...response(), body: "{" },
         { ...response(), body: "[]" },
         { ...response(), body: " ".repeat(4 * 1024 * 1024 + 1) },
+        { ...response(), bodyBytes: Uint8Array.of(0x7b, 0xff, 0x7d) },
     ];
-    for (const input of cases) assert.equal(await Response(request(), input), input);
+    for (const input of cases) {
+        const { body, bodyBytes, headers } = input;
+        const expectedHeaders = { ...headers };
+        const output = await Response(request(), input);
+        assert.equal(output.body, body);
+        assert.equal(output.bodyBytes, bodyBytes);
+        assert.deepEqual(output.headers, expectedHeaders);
+    }
 });
