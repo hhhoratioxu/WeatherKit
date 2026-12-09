@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ByteBuffer } from "flatbuffers";
+import { WK3 } from "@nsringo/weatherkit";
+import { Builder, ByteBuffer } from "flatbuffers";
 
 globalThis.$environment = { "surge-version": "test" };
 globalThis.$persistentStore = { read: () => null, write: () => true };
@@ -15,7 +16,8 @@ globalThis.$httpClient = {
             else if (request.url.includes("/minutely")) body = colorfulMinutely;
             else if (request.url.includes("/hourly")) body = colorfulHourly;
             else if (request.url.includes("/daily")) body = colorfulDaily;
-        } else if (request.url.includes("/v7/minutely/5m")) body = qWeatherMinutely;
+        } else if (request.url.includes("/v7/weather/now")) body = qWeatherNow;
+        else if (request.url.includes("/v7/minutely/5m")) body = qWeatherMinutely;
         else if (request.url.includes("/v7/weather/24h")) body = qWeatherHourly;
         else if (request.url.includes("/v7/weather/10d")) body = qWeatherDaily;
 
@@ -47,6 +49,8 @@ test("providerNameToLogo owns empty, Apple, and default-version handling", () =>
     assert.equal(providerNameToLogo("Apple Weather"), undefined);
     assert.equal(providerNameToLogo("WeatherKit"), undefined);
     assert.equal(providerNameToLogo("QWeather"), "https://weatherkit.apple.com/assets/v2/QWeather.png");
+    assert.equal(providerNameToLogo("WAQI", "v2"), "https://raw.githubusercontent.com/NSRingo/WeatherKit/main/images/icon/v2/WAQI.png");
+    assert.equal(providerNameToLogo("WAQI", "v3"), "https://raw.githubusercontent.com/NSRingo/WeatherKit/main/images/icon/v3/WAQI.png");
 });
 
 test("ColorfulClouds maps the API latitude-longitude response order in every weather product", async () => {
@@ -61,6 +65,54 @@ test("ColorfulClouds maps the API latitude-longitude response order in every wea
     assert.ok(colorfulCloudsRequestUrls.length > 0);
     for (const requestUrl of colorfulCloudsRequestUrls) {
         assert.equal(new URL(requestUrl).searchParams.get("lang"), "zh_CN");
+    }
+});
+
+test("ColorfulClouds generates target-version weather fields before WK3 encoding", async () => {
+    const v2 = new ColorfulClouds(parameters, "token");
+    const v3 = new ColorfulClouds({ ...parameters, version: "v3" }, "token");
+    const currentV2 = await v2.CurrentWeather();
+    const currentV3 = await v3.CurrentWeather();
+    assert.equal(currentV2.conditionCode, "RAIN");
+    assert.deepEqual(currentV3.conditionCode, ["RAIN"]);
+    assert.equal(currentV2.windDirection, 135);
+    assert.equal(currentV3.windDirection, 135);
+
+    const dailyV2 = await v2.Daily(1);
+    const dailyV3 = await v3.Daily(1);
+    assert.equal(dailyV2.days[0].conditionCode, "RAIN");
+    assert.deepEqual(dailyV3.days[0].conditionCode, ["RAIN"]);
+    assert.deepEqual(dailyV3.days[0].daytimeForecast.conditionCode, ["RAIN"]);
+    assert.deepEqual(dailyV3.days[0].overnightForecast.conditionCode, ["CLOUDY"]);
+    assert.equal(dailyV3.days[0].daytimeForecast.windDirection, 135);
+    assert.equal(dailyV3.days[0].overnightForecast.windDirection, 201);
+
+    const hourlyV2 = await v2.ForecastHourly(1);
+    const hourlyV3 = await v3.ForecastHourly(1);
+    assert.equal(hourlyV2.hours[0].conditionCode, "RAIN");
+    assert.deepEqual(hourlyV3.hours[0].conditionCode, ["RAIN"]);
+    assert.equal(hourlyV2.hours[0].precipitationAmount, 1);
+    assert.deepEqual(hourlyV3.hours[0].precipitationAmount, { expected: 1, minimum: 1, maximum: 1 });
+    assert.equal(hourlyV3.hours[0].windDirection, 135);
+
+    assert.deepEqual(roundTripWK3("CurrentWeatherData", currentV3).conditionCode, ["RAIN"]);
+    const dailyRoundTrip = roundTripWK3("DailyForecastData", dailyV3).days[0];
+    assert.deepEqual(dailyRoundTrip.conditionCode, ["RAIN"]);
+    assert.deepEqual(dailyRoundTrip.daytimeForecast.conditionCode, ["RAIN"]);
+    assert.deepEqual(dailyRoundTrip.overnightForecast.conditionCode, ["CLOUDY"]);
+    assert.deepEqual(roundTripWK3("HourlyForecastData", hourlyV3).hours[0].precipitationAmount, { expected: 1, minimum: 1, maximum: 1 });
+
+    const precipitation = colorfulHourly.result.hourly.precipitation[0];
+    const originalAmount = precipitation.value;
+    try {
+        precipitation.value = 0;
+        const zeroV2 = await v2.ForecastHourly(1);
+        const zeroV3 = await v3.ForecastHourly(1);
+        assert.equal(zeroV2.hours[0].precipitationAmount, 0);
+        assert.deepEqual(zeroV3.hours[0].precipitationAmount, { expected: 0, minimum: 0, maximum: 0 });
+        assert.deepEqual(roundTripWK3("HourlyForecastData", zeroV3).hours[0].precipitationAmount, { expected: 0, minimum: 0, maximum: 0 });
+    } finally {
+        precipitation.value = originalAmount;
     }
 });
 
@@ -79,9 +131,57 @@ test("QWeather serializes provider updateTime as reportedTime in every forecast 
     assert.equal(roundTrip("forecastNextHour", nextHour).metadata.reportedTime, expectedMinutely);
 });
 
+test("QWeather generates target-version weather fields before WK3 encoding", async () => {
+    const v2 = new QWeather(parameters, "token");
+    const v3 = new QWeather({ ...parameters, version: "v3" }, "token");
+    const currentV2 = await v2.WeatherNow();
+    const currentV3 = await v3.WeatherNow();
+    assert.equal(currentV2.conditionCode, "RAIN");
+    assert.deepEqual(currentV3.conditionCode, ["RAIN"]);
+    assert.equal(currentV3.windDirection, 180);
+
+    const dailyV2 = await v2.Daily(10);
+    const dailyV3 = await v3.Daily(10);
+    assert.equal(dailyV2.days[0].daytimeForecast.conditionCode, "RAIN");
+    assert.equal(dailyV2.days[0].overnightForecast.conditionCode, "CLOUDY");
+    assert.deepEqual(dailyV3.days[0].daytimeForecast.conditionCode, ["RAIN"]);
+    assert.deepEqual(dailyV3.days[0].overnightForecast.conditionCode, ["CLOUDY"]);
+
+    const hourlyV2 = await v2.Hourly(24);
+    const hourlyV3 = await v3.Hourly(24);
+    assert.equal(hourlyV2.hours[0].conditionCode, "RAIN");
+    assert.deepEqual(hourlyV3.hours[0].conditionCode, ["RAIN"]);
+    assert.equal(hourlyV2.hours[0].precipitationAmount, 1);
+    assert.deepEqual(hourlyV3.hours[0].precipitationAmount, { expected: 1, minimum: 1, maximum: 1 });
+
+    assert.deepEqual(roundTripWK3("CurrentWeatherData", currentV3).conditionCode, ["RAIN"]);
+    const dailyRoundTrip = roundTripWK3("DailyForecastData", dailyV3).days[0];
+    assert.deepEqual(dailyRoundTrip.daytimeForecast.conditionCode, ["RAIN"]);
+    assert.deepEqual(dailyRoundTrip.overnightForecast.conditionCode, ["CLOUDY"]);
+    assert.deepEqual(roundTripWK3("HourlyForecastData", hourlyV3).hours[0].precipitationAmount, { expected: 1, minimum: 1, maximum: 1 });
+
+    const originalAmount = qWeatherHourly.hourly[0].precip;
+    try {
+        qWeatherHourly.hourly[0].precip = "0";
+        const zeroV2 = await v2.Hourly(24);
+        const zeroV3 = await v3.Hourly(24);
+        assert.equal(zeroV2.hours[0].precipitationAmount, 0);
+        assert.deepEqual(zeroV3.hours[0].precipitationAmount, { expected: 0, minimum: 0, maximum: 0 });
+        assert.deepEqual(roundTripWK3("HourlyForecastData", zeroV3).hours[0].precipitationAmount, { expected: 0, minimum: 0, maximum: 0 });
+    } finally {
+        qWeatherHourly.hourly[0].precip = originalAmount;
+    }
+});
+
 function roundTrip(dataSet, data) {
     const rawBody = WeatherKit2.encode(undefined, { [dataSet]: data });
     return WeatherKit2.decode(new ByteBuffer(rawBody), [dataSet])[dataSet];
+}
+
+function roundTripWK3(type, data) {
+    const builder = new Builder();
+    builder.finish(WK3.Codec.encode(type, builder, data));
+    return WK3.Codec.decode(type, WK3[type][`getRootAs${type}`](new ByteBuffer(builder.asUint8Array())));
 }
 
 const location = [parameters.latitude, parameters.longitude];
@@ -96,11 +196,11 @@ const colorfulRealtime = {
             humidity: 0.8,
             precipitation: { local: { intensity: 1 } },
             pressure: 100_000,
-            skycon: "RAIN",
+            skycon: "MODERATE_RAIN",
             status: "ok",
             temperature: 26,
             visibility: 10,
-            wind: { direction: 180, speed: 3 },
+            wind: { direction: 135.4, speed: 3 },
         },
         server_time: serverTime,
     },
@@ -117,11 +217,11 @@ const colorfulHourly = {
             humidity: [{ value: 0.8 }],
             precipitation: [{ probability: 80, value: 1 }],
             pressure: [{ value: 100_000 }],
-            skycon: [{ datetime: "2026-07-16T09:00:00+08:00", value: "RAIN" }],
+            skycon: [{ datetime: "2026-07-16T09:00:00+08:00", value: "MODERATE_RAIN" }],
             status: "ok",
             temperature: [{ value: 26 }],
             visibility: [{ value: 10 }],
-            wind: [{ direction: 180, speed: 3 }],
+            wind: [{ direction: 135.4, speed: 3 }],
         },
         server_time: serverTime,
     },
@@ -132,8 +232,22 @@ const colorfulDaily = {
     location,
     result: {
         daily: {
-            skycon: [{ date: "2026-07-16T00:00:00+08:00", value: "RAIN" }],
+            cloudrate: [{ avg: 0.8 }],
+            humidity: [{ max: 0.9, min: 0.7 }],
+            precipitation: [{ avg: 1, probability: 80 }],
+            precipitation_08h_20h: [{ avg: 2, probability: 70 }],
+            precipitation_20h_32h: [{ avg: 3, probability: 60 }],
+            skycon: [{ date: "2026-07-16T00:00:00+08:00", value: "MODERATE_RAIN" }],
+            skycon_08h_20h: [{ value: "MODERATE_RAIN" }],
+            skycon_20h_32h: [{ value: "CLOUDY" }],
             status: "ok",
+            temperature: [{ max: 30, min: 25 }],
+            temperature_08h_20h: [{ max: 30, min: 27 }],
+            temperature_20h_32h: [{ max: 28, min: 25 }],
+            visibility: [{ max: 20, min: 5 }],
+            wind: [{ avg: { speed: 3 }, max: { speed: 5 } }],
+            wind_08h_20h: [{ avg: { direction: 135.4, speed: 3 }, max: { speed: 5 } }],
+            wind_20h_32h: [{ avg: { direction: 200.6, speed: 2 }, max: { speed: 4 } }],
         },
     },
     server_time: serverTime,
@@ -152,6 +266,25 @@ const colorfulMinutely = {
     },
     server_time: serverTime,
     status: "ok",
+};
+
+const qWeatherNow = {
+    code: "200",
+    fxLink: "https://www.qweather.com/",
+    now: {
+        cloud: "50",
+        dew: "24",
+        feelsLike: "28",
+        humidity: "80",
+        precip: "1.0",
+        pressure: "1000",
+        pubTime: "2026-07-16T08:00:00+08:00",
+        temp: "26",
+        text: "中雨",
+        vis: "10",
+        wind360: "180",
+        windSpeed: "3",
+    },
 };
 
 const qWeatherHourly = {

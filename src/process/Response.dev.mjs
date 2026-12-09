@@ -11,7 +11,6 @@ import WeatherAlerts from "../class/WeatherAlerts.mjs";
 import WeatherKit2 from "../class/WeatherKit2.mjs";
 import WeatherKit3 from "../class/WeatherKit3.mjs";
 import database from "../function/database.mjs";
-import debugJSON from "../function/debugJSON.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import providerNameToLogo from "../function/providerNameToLogo.mjs";
@@ -70,19 +69,17 @@ export async function Response($request, $response) {
             break;
         case "text/json":
         case "application/json": {
-            // Surge 将二进制正文放在 body，部分客户端使用 bodyBytes。
-            // Surge passes binary payloads in body; other clients may use bodyBytes.
+            // v3 天气的 JSON 可能因 binary-body-mode 以 bodyBytes 到达；仅 200 且可解析时处理，否则原样透传。
+            // v3 weather JSON may arrive as bodyBytes under binary-body-mode; process only 200 and parseable bodies, else pass through.
             const isWeatherKit3JSON = url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v3/weather/");
+            let rawText;
             let skipDefaultWrite = false;
             if (isWeatherKit3JSON) {
                 if ($response.status !== 200) break;
-                const rawBody = $response.bodyBytes ?? $response.body;
+                // JSON 最多 4 MiB；超限、非对象或解析失败均原样透传 / JSON is capped at 4 MiB; oversize, non-object or parse failures pass through untouched.
+                rawText = $response.bodyBytes ? new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array($response.bodyBytes)) : $response.body;
+                if ((typeof rawText === "string" ? rawText.length : 0) > 4 * 1024 * 1024) break;
                 try {
-                    let rawText = rawBody;
-                    if (ArrayBuffer.isView(rawBody) || rawBody instanceof ArrayBuffer) {
-                        rawText = new TextDecoder("utf-8", { fatal: true }).decode(rawBody);
-                    }
-                    if (typeof rawText !== "string" || rawText.length > 4 * 1024 * 1024) break;
                     body = JSON.parse(rawText);
                 } catch {
                     break;
@@ -149,15 +146,15 @@ export async function Response($request, $response) {
                                     );
                                 }
                                 skipDefaultWrite = true;
+                                let text;
+                                try {
+                                    text = JSON.stringify(body);
+                                } catch {
+                                    // 不可序列化的结果保留原包（控制流，不是数值防御）/ Unserializable results keep the original package (control flow, not value defense).
+                                    break;
+                                }
                                 // 仅在实际改写时重写并清理缓存验证头 / Rewrite and revalidate headers only when actually changed.
                                 if (changed) {
-                                    let text;
-                                    try {
-                                        text = JSON.stringify(body);
-                                    } catch {
-                                        // 不可序列化的结果保留原包 / Unserializable results keep the original package.
-                                        break;
-                                    }
                                     // 改写后移除旧正文长度、编码与缓存验证头；bodyBytes 旧载荷一并移除。
                                     // After rewriting, drop stale length/encoding/cache-validation headers and any old bodyBytes payload.
                                     for (const key of Object.keys($response.headers ?? {})) if (["content-length", "content-encoding", "etag", "last-modified", "content-md5", "digest", "cache-control"].includes(key.toLowerCase())) delete $response.headers[key];
@@ -166,7 +163,7 @@ export async function Response($request, $response) {
                                     $response.body = text;
                                 }
                             } else if (url.pathname.startsWith("/api/v1/availability/")) {
-                                debugJSON("body", body);
+                                Console.debug(`body: ${JSON.stringify(body)}`);
                                 body = mergeWeatherKitAvailability(body, Configs?.Availability?.v2);
                             }
                             break;
@@ -240,7 +237,7 @@ export async function Response($request, $response) {
                                                     break;
                                                 }
                                                 case "forecastNextHour": {
-                                                    debugJSON("body.forecastNextHour", body?.forecastNextHour, 2);
+                                                    Console.debug(`body.forecastNextHour: ${JSON.stringify(body?.forecastNextHour, null, 2)}`);
                                                     if (Settings?.LogLevel === "DEBUG" || Settings?.LogLevel === "ALL") {
                                                         matchEnum.conditionType();
                                                         matchEnum.forecastToken();
@@ -252,7 +249,7 @@ export async function Response($request, $response) {
                                                     if (Settings?.LogLevel === "DEBUG" || Settings?.LogLevel === "ALL") {
                                                         matchEnum.placementType();
                                                     }
-                                                    debugJSON("body.news", body?.news, 2);
+                                                    Console.debug(`body.news: ${JSON.stringify(body?.news, null, 2)}`);
                                                     break;
                                                 }
                                                 case "weatherAlerts": {
@@ -265,11 +262,11 @@ export async function Response($request, $response) {
                                                         matchEnum.responseType();
                                                     }
                                                     body.weatherAlerts = await InjectWeatherAlerts(body.weatherAlerts, Settings, enviroments);
-                                                    debugJSON("body.weatherAlerts", body?.weatherAlerts, 2);
+                                                    Console.debug(`body.weatherAlerts: ${JSON.stringify(body?.weatherAlerts, null, 2)}`);
                                                     break;
                                                 }
                                                 case "locationInfo": {
-                                                    debugJSON("body.locationInfo", body?.locationInfo, 2);
+                                                    Console.debug(`body.locationInfo: ${JSON.stringify(body?.locationInfo, null, 2)}`);
                                                     break;
                                                 }
                                                 default:
@@ -342,7 +339,7 @@ export async function Response($request, $response) {
                                                     break;
                                                 }
                                                 case "forecastNextHour": {
-                                                    debugJSON("body.forecastNextHour", body?.forecastNextHour, 2);
+                                                    Console.debug(`body.forecastNextHour: ${JSON.stringify(body?.forecastNextHour, null, 2)}`);
                                                     if (Settings?.LogLevel === "DEBUG" || Settings?.LogLevel === "ALL") {
                                                         matchEnum.conditionType();
                                                         matchEnum.forecastToken();
@@ -546,7 +543,7 @@ async function InjectForecastNextHour(forecastNextHour, Settings, enviroments) {
         newForecastNextHour.metadata = { ...forecastNextHour?.metadata, ...newForecastNextHour.metadata };
         forecastNextHour = { ...forecastNextHour, ...newForecastNextHour };
         forecastNextHour.metadata.providerLogo ||= providerNameToLogo(forecastNextHour.metadata.providerName);
-        debugJSON("forecastNextHour", forecastNextHour, 2);
+        Console.debug(`forecastNextHour: ${JSON.stringify(forecastNextHour, null, 2)}`);
     }
     Console.info("✅ InjectForecastNextHour");
     return forecastNextHour;
@@ -649,7 +646,7 @@ async function InjectAirQuality(airQuality, Settings, Caches, enviroments) {
         pollutants: AirQuality.ConvertPollutants(airQuality, injectedPollutants, needInjectIndex, injectedIndex, Settings) ?? [],
         previousDayComparison: injectedComparison?.previousDayComparison ?? AirQuality.Config.CompareCategoryIndexes.UNKNOWN,
     };
-    debugJSON("airQuality", airQuality, 2);
+    Console.debug(`airQuality: ${JSON.stringify(airQuality, null, 2)}`);
     return airQuality;
 }
 
