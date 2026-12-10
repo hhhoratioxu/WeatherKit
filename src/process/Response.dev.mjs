@@ -83,7 +83,12 @@ export async function Response($request, $response) {
 
             if ($response.status !== 200) break;
             const parameters = parseWeatherKitURL(url);
-            const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
+            const replaceableDataSets = ["airQuality", "forecastNextHour", "weatherAlerts"];
+            const weather = Settings.Weather;
+            if (weather?.Replace?.includes(parameters.country) && ["ColorfulClouds", "QWeather"].includes(weather.Provider)) {
+                replaceableDataSets.push("currentWeather", "forecastDaily", "forecastHourly");
+            }
+            const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && replaceableDataSets.includes(dataSet));
             // If no product can be replaced, preserve the response without decoding or parsing it.
             if (dataSets.length === 0) break;
 

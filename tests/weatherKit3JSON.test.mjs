@@ -141,6 +141,58 @@ test("unselected products pass through with no JSON parsing or reserialization",
     assert.ok(stringify.mock.calls.every(call => call.arguments[0]?.unknownRoot === undefined));
 });
 
+for (const scenario of [
+    { name: "Apple weather provider", provider: "WeatherKit", country: "CN", binary: false },
+    { name: "Apple weather outside the replacement region", provider: "ColorfulClouds", country: "US", binary: true },
+]) {
+    test(`${scenario.name} preserves the original WK3 response before decoding`, async t => {
+        globalThis.$argument.Weather.Provider = scenario.provider;
+        const query = request("currentWeather,forecastDaily,forecastHourly");
+        const url = new URL(query.url);
+        url.searchParams.set("country", scenario.country);
+        query.url = url.href;
+        const input = response();
+        const text = JSON.stringify(appleBody(), null, 2);
+        const originalBody = scenario.binary ? new TextEncoder().encode(text) : text;
+        input.body = originalBody;
+        input.headers["Cache-Control"] = "private, max-age=60";
+        const originalHeaders = { ...input.headers };
+        const parse = t.mock.method(JSON, "parse");
+        const decode = t.mock.method(TextDecoder.prototype, "decode");
+
+        const output = await Response(query, input);
+
+        assert.ok(output.body === originalBody, "the original response body must be reused");
+        assert.deepEqual(output.headers, originalHeaders);
+        assert.ok(parse.mock.calls.every(call => call.arguments[0] !== text));
+        assert.equal(decode.mock.callCount(), 0);
+    });
+}
+
+test("keeping Apple weather still lets the selected rainfall provider fill the independent forecast", async t => {
+    globalThis.$argument.Weather.Provider = "WeatherKit";
+    globalThis.$argument.DataSets.push("forecastNextHour");
+    globalThis.$argument.NextHour = { Provider: "ColorfulClouds" };
+    const rainfall = t.mock.method(ColorfulClouds.prototype, "Minutely", async () => ({
+        metadata: { providerName: "彩云天气" },
+        minutes: [{ startTime: time, precipitationIntensity: 1 }],
+    }));
+    const apple = appleBody();
+    const input = response(apple);
+    const stringify = t.mock.method(JSON, "stringify");
+
+    const output = await Response(request("currentWeather,forecastHourly,forecastNextHour"), input);
+
+    assert.equal(rainfall.mock.callCount(), 1);
+    const updated = JSON.parse(output.body);
+    assert.deepEqual(updated.currentWeather, apple.currentWeather);
+    assert.deepEqual(updated.forecastHourly, apple.forecastHourly);
+    assert.equal(updated.forecastNextHour.minutes[0].precipitationIntensity, 1);
+    assert.equal(output.headers.ETag, undefined);
+    assert.equal(output.headers["Cache-Control"], "no-store");
+    assert.ok(stringify.mock.calls.every(call => call.arguments[0]?.retainedField !== "keep"), "the Apple current product should not be cloned");
+});
+
 test("failed provider backfill preserves the original body without output serialization", async t => {
     t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => {
         throw new Error("offline fixture");
