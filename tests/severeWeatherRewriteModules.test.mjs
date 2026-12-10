@@ -275,7 +275,7 @@ test("WeatherAlert provider settings expose web and user API choices", async () 
     assert.match(full, /export const dataSets: Arg\[\] = \[[\s\S]*defaultValue: \["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"\]/);
     const releaseDataSets = full.slice(full.indexOf("export const dataSets:"), full.indexOf("export const dataSetsFull:"));
     assert.match(releaseDataSets, /name: "\[数据集\]"/);
-    assert.match(releaseDataSets, /description: "选择需要解析并处理的数据集；未选择的数据槽始终保持原样透传，不作修改。"/);
+    assert.match(releaseDataSets, /description: "[^"]*仅选 airQuality。未选的数据集保留 Apple 响应里的原有内容。"/);
     for (const [key, label] of [
         ["airQuality", "空气质量"],
         ["currentWeather", "当前天气"],

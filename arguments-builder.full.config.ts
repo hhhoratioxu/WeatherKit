@@ -55,7 +55,7 @@ export const dataSets: Arg[] = [
         name: "[数据集]",
         defaultValue: ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"],
         type: "array",
-        description: "选择需要解析并处理的数据集；未选择的数据槽始终保持原样透传，不作修改。",
+        description: "选择要处理的天气数据。只想处理空气质量时，仅选 airQuality。未选的数据集保留 Apple 响应里的原有内容。",
         options: [
             { key: "airQuality", label: "空气质量" },
             { key: "currentWeather", label: "当前天气" },
@@ -107,7 +107,7 @@ const weatherProvider: Arg = {
         { key: "ColorfulClouds", label: "彩云天气" },
         { key: "QWeather", label: "和风天气" },
     ],
-    description: "使用选定的数据源替换天气数据。",
+    description: "适用于实况、逐小时预报和每日预报。选 WeatherKit 沿用 Apple 数据。彩云和和风仅在配置允许的地区替换。",
 };
 
 export const weather = [weatherProvider];
@@ -139,7 +139,7 @@ const nextHourProvider: Arg = {
         { key: "ColorfulClouds", label: "彩云天气" },
         { key: "QWeather", label: "和风天气" },
     ],
-    description: "使用选定的数据源填充未来一小时降水强度的数据。",
+    description: "用于未来一小时的分钟降雨图。所选来源提供当地数据时可补齐缺失的分钟预报。选 WeatherKit 沿用 Apple 数据。",
 };
 
 export const nextHour = [nextHourProvider];
