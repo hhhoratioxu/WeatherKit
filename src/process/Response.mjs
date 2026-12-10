@@ -116,7 +116,9 @@ export async function Response($request, $response) {
             const replaceWeather = async (name, inject) => {
                 const original = body[name];
                 try {
-                    const result = await inject(original === undefined ? undefined : JSON.parse(JSON.stringify(original)));
+                    const preserveForecast = name === "forecastDaily" || name === "forecastHourly";
+                    const input = original === undefined || preserveForecast ? original : JSON.parse(JSON.stringify(original));
+                    const result = await inject(input);
                     if (result?.metadata && result.metadata.temporarilyUnavailable !== true) {
                         body[name] = result;
                         changed = true;
@@ -136,10 +138,10 @@ export async function Response($request, $response) {
                             await replaceWeather("currentWeather", product => InjectCurrentWeather(product, Settings, enviroments));
                             break;
                         case "forecastDaily":
-                            await replaceWeather("forecastDaily", product => InjectForecastDaily(product, Settings, enviroments));
+                            await replaceWeather("forecastDaily", product => InjectForecastDaily(product, Settings, enviroments, true));
                             break;
                         case "forecastHourly":
-                            await replaceWeather("forecastHourly", product => InjectForecastHourly(product, Settings, enviroments));
+                            await replaceWeather("forecastHourly", product => InjectForecastHourly(product, Settings, enviroments, true));
                             break;
                         case "forecastNextHour":
                             await replaceWeather("forecastNextHour", product => InjectForecastNextHour(product, Settings, enviroments));
@@ -297,8 +299,10 @@ export async function Response($request, $response) {
                                     const replaceWeather = async (name, inject) => {
                                         const original = body[name];
                                         try {
-                                            const copy = original ? JSON.parse(JSON.stringify(original)) : undefined;
-                                            const result = await inject(copy, Settings, enviroments);
+                                            const preserveForecast = name === "forecastDaily" || name === "forecastHourly";
+                                            let input = original || undefined;
+                                            if (input && !preserveForecast) input = JSON.parse(JSON.stringify(input));
+                                            const result = await inject(input, Settings, enviroments, preserveForecast);
                                             if (result?.metadata && result.metadata.temporarilyUnavailable !== true && JSON.stringify(result) !== JSON.stringify(original)) patch[name] = result;
                                         } catch (error) {
                                             Console.warn("WeatherKit.api.v3.weather", `preserved ${name}: ${error?.name ?? "Error"}`);
@@ -428,7 +432,7 @@ async function InjectCurrentWeather(currentWeather, Settings, enviroments) {
  * @param {any} enviroments - 环境变量
  * @returns {Promise<any>} 注入后的每日预报数据
  */
-async function InjectForecastDaily(forecastDaily, Settings, enviroments) {
+async function InjectForecastDaily(forecastDaily, Settings, enviroments, preserveOriginal = false) {
     Console.info("☑️ InjectForecastDaily");
     if (!Settings?.Weather?.Replace?.includes(enviroments.country)) {
         Console.warn("InjectForecastDaily", `Unreplaced country: ${enviroments.country}`);
@@ -453,8 +457,10 @@ async function InjectForecastDaily(forecastDaily, Settings, enviroments) {
         }
     }
     if (newForecastDaily?.metadata) {
+        if (preserveOriginal && forecastDaily) forecastDaily = { ...forecastDaily };
         forecastDaily.metadata = { ...forecastDaily?.metadata, ...newForecastDaily.metadata };
-        Weather.mergeForecast(forecastDaily?.days, newForecastDaily?.days);
+        const days = Weather.mergeForecast(forecastDaily.days, newForecastDaily?.days, preserveOriginal);
+        if (preserveOriginal && forecastDaily.days !== undefined) forecastDaily.days = days;
         forecastDaily.metadata.providerLogo ||= providerNameToLogo(forecastDaily.metadata.providerName);
         //Console.debug(`forecastDaily: ${JSON.stringify(forecastDaily, null, 2)}`);
     }
@@ -469,7 +475,7 @@ async function InjectForecastDaily(forecastDaily, Settings, enviroments) {
  * @param {any} enviroments - 环境变量
  * @returns {Promise<any>} 注入后的小时预报数据
  */
-async function InjectForecastHourly(forecastHourly, Settings, enviroments) {
+async function InjectForecastHourly(forecastHourly, Settings, enviroments, preserveOriginal = false) {
     Console.info("☑️ InjectForecastHourly");
     if (!Settings?.Weather?.Replace?.includes(enviroments.country)) {
         Console.warn("InjectForecastHourly", `Unreplaced country: ${enviroments.country}`);
@@ -494,8 +500,9 @@ async function InjectForecastHourly(forecastHourly, Settings, enviroments) {
         }
     }
     if (newForecastHourly?.metadata) {
+        if (preserveOriginal && forecastHourly) forecastHourly = { ...forecastHourly };
         forecastHourly.metadata = { ...forecastHourly?.metadata, ...newForecastHourly.metadata };
-        forecastHourly.hours = Weather.mergeForecast(forecastHourly?.hours, newForecastHourly?.hours);
+        forecastHourly.hours = Weather.mergeForecast(forecastHourly.hours, newForecastHourly?.hours, preserveOriginal);
         forecastHourly.metadata.providerLogo ||= providerNameToLogo(forecastHourly.metadata.providerName);
         //Console.debug(`forecastHourly: ${JSON.stringify(forecastHourly, null, 2)}`);
     }

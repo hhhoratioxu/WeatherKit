@@ -252,6 +252,29 @@ test("combined products serialize without an artificial size cap", async t => {
     assert.equal(body.forecastHourly.hours[0].temperature, 29);
 });
 
+test("WK3 daily and hourly forecasts merge without serializing their original products for copying", async t => {
+    t.mock.method(ColorfulClouds.prototype, "Daily", async () => ({
+        metadata: { providerName: "彩云天气" },
+        days: [{ forecastStart: time, temperatureMax: 30, daytimeForecast: { conditionCode: "CLEAR" } }],
+    }));
+    t.mock.method(ColorfulClouds.prototype, "ForecastHourly", async () => ({
+        metadata: { providerName: "彩云天气" },
+        hours: [{ forecastStart: time, temperature: 29 }],
+    }));
+    const apple = appleBody();
+    apple.forecastHourly.hours.push({ ...forecast, forecastStart: time + 3600, temperature: 23 });
+    const input = response(apple);
+    const stringify = t.mock.method(JSON, "stringify");
+
+    const body = JSON.parse((await Response(request("forecastDaily,forecastHourly"), input)).body);
+
+    assert.equal(body.forecastDaily.days[0].temperatureMax, 30);
+    assert.equal(body.forecastDaily.days[0].daytimeForecast.precipitationAmount, 6);
+    assert.equal(body.forecastHourly.hours[0].temperature, 29);
+    assert.deepEqual(body.forecastHourly.hours[1], apple.forecastHourly.hours[1]);
+    assert.ok(stringify.mock.calls.every(({ arguments: [value] }) => !value?.days && !value?.hours));
+});
+
 test("malformed/error/oversized JSON responses are returned untouched without provider calls", async () => {
     const cases = [
         { ...response(), status: 503 },

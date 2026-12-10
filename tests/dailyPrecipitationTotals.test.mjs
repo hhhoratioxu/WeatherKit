@@ -51,6 +51,24 @@ test("QWeather keeps WeatherKit daily amount pairs instead of reusing one daily 
     assert.equal(appleDay.overnightForecast.conditionCode, "CLOUDY");
 });
 
+test("a preserved forecast copies matched entries and reuses untouched entries", () => {
+    const original = [
+        { forecastStart: 1, temperatureMax: 20, daytimeForecast: { precipitationAmount: 3, conditionCode: "CLOUDY" } },
+        { forecastStart: 2, temperatureMax: 24 },
+    ];
+    const provider = [{ forecastStart: 1, temperatureMax: 29, daytimeForecast: { conditionCode: "RAIN" } }];
+    const expected = Weather.mergeForecast(structuredClone(original), structuredClone(provider));
+
+    const merged = Weather.mergeForecast(original, provider, true);
+
+    assert.deepEqual(merged, expected);
+    assert.equal(original[0].temperatureMax, 20);
+    assert.equal(original[0].daytimeForecast.conditionCode, "CLOUDY");
+    assert.notEqual(merged[0], original[0]);
+    assert.equal(merged[1], original[1]);
+    assert.equal(Weather.mergeForecast(original, [], true), original);
+});
+
 function assertProviderDoesNotSupplyUnpairedAmounts(day) {
     assert.equal(Object.hasOwn(day, "precipitationAmount"), false);
     assert.equal(Object.hasOwn(day.daytimeForecast, "precipitationAmount"), false);
