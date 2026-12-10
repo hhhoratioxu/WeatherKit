@@ -1,4 +1,5 @@
 import { Console, Storage } from "@nsnanocat/util";
+import { WK3 } from "@nsringo/weatherkit";
 import * as flatbuffers from "flatbuffers";
 import AirQuality from "../class/AirQuality.mjs";
 import ColorfulClouds from "../class/ColorfulClouds.mjs";
@@ -12,6 +13,7 @@ import WeatherKit2 from "../class/WeatherKit2.mjs";
 import WeatherKit3 from "../class/WeatherKit3.mjs";
 import database from "../function/database.mjs";
 import debugJSON from "../function/debugJSON.mjs";
+import logWeatherSources from "../function/logWeatherSources.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import providerNameToLogo from "../function/providerNameToLogo.mjs";
@@ -20,10 +22,6 @@ import setENV from "../function/setENV.mjs";
 export async function Response($request, $response) {
     // 解构URL
     const url = new URL($request.url);
-    Console.info(`url: ${url.toJSON()}`);
-    // 获取连接参数
-    const PATHs = url.pathname.split("/").filter(Boolean);
-    Console.info(`PATHs: ${PATHs}`);
     // 解析格式
     const FORMAT = ($response.headers?.["Content-Type"] ?? $response.headers?.["content-type"])?.split(";")?.[0];
     Console.info(`FORMAT: ${FORMAT}`);
@@ -83,6 +81,7 @@ export async function Response($request, $response) {
 
             if ($response.status !== 200) break;
             const parameters = parseWeatherKitURL(url);
+            const reportSources = logWeatherSources(Settings, parameters);
             const replaceableDataSets = ["airQuality", "forecastNextHour", "weatherAlerts"];
             const weather = Settings.Weather;
             if (weather?.Replace?.includes(parameters.country) && ["ColorfulClouds", "QWeather"].includes(weather.Provider)) {
@@ -90,7 +89,10 @@ export async function Response($request, $response) {
             }
             const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && replaceableDataSets.includes(dataSet));
             // If no product can be replaced, preserve the response without decoding or parsing it.
-            if (dataSets.length === 0) break;
+            if (dataSets.length === 0) {
+                reportSources?.();
+                break;
+            }
 
             try {
                 // Surge uses a Uint8Array body in binary-body-mode. Other clients can supply bodyBytes.
@@ -105,6 +107,7 @@ export async function Response($request, $response) {
 
             Console.info("🟪 WeatherKit.api.v3.weather (JSON)");
             let changed = false;
+            const appliedSources = reportSources ? new Map() : undefined;
             // REST JSON 表示沿用标量形状，供应商按标量产出 / REST JSON uses scalar shapes, so providers produce scalars.
             const providerParameters = { ...parameters, version: "v2", weatherKitLanguage: body.weatherAlerts?.metadata?.language };
             const enviroments = {
@@ -122,6 +125,7 @@ export async function Response($request, $response) {
                     if (result?.metadata && result.metadata.temporarilyUnavailable !== true) {
                         body[name] = result;
                         changed = true;
+                        if (result !== input) appliedSources?.set(name, result.metadata.providerName);
                     }
                 } catch (error) {
                     Console.warn("WeatherKit.api.v3.weather", `preserved ${name}: ${error?.name ?? "Error"}`);
@@ -154,18 +158,23 @@ export async function Response($request, $response) {
                     }
                 }),
             );
-            if (!changed) break;
+            if (!changed) {
+                reportSources?.();
+                break;
+            }
             let text;
             try {
                 text = JSON.stringify(body);
             } catch {
                 // An unserializable replacement leaves the original response intact.
+                reportSources?.();
                 break;
             }
             for (const key of Object.keys($response.headers ?? {})) if (["content-length", "content-encoding", "etag", "last-modified", "content-md5", "digest", "cache-control"].includes(key.toLowerCase())) delete $response.headers[key];
             $response.headers["Cache-Control"] = "no-store";
             $response.bodyBytes = undefined;
             $response.body = text;
+            reportSources?.(name => appliedSources.get(name));
             break;
         }
         case "application/vnd.apple.flatbuffer":
@@ -275,6 +284,7 @@ export async function Response($request, $response) {
                                 case url.pathname.startsWith("/api/v3/weather/"): {
                                     Console.info("🟪 WeatherKit.api.v3.weather");
                                     const parameters = parseWeatherKitURL(url);
+                                    const reportSources = logWeatherSources(Settings, parameters);
                                     // 仅解码选中的可注入产品，其余根产品保持原始 arena / Only selected injectable products are decoded; all other roots retain their original arenas.
                                     const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
                                     if (dataSets.length === 0) break;
@@ -361,7 +371,14 @@ export async function Response($request, $response) {
                                             }
                                         }),
                                     );
+                                    const originalBytes = rawBody;
                                     if (Object.keys(patch).length > 0) rawBody = WeatherKit3.encode(ByteBuffer, patch);
+                                    let encodedWeather;
+                                    reportSources?.(name => {
+                                        if (!Object.hasOwn(patch, name) || rawBody.buffer === originalBytes.buffer) return undefined;
+                                        encodedWeather ??= WK3.Weather.getRootAsWeather(new flatbuffers.ByteBuffer(rawBody));
+                                        return encodedWeather[name]()?.metadata()?.providerName();
+                                    });
                                     break;
                                 }
                             }

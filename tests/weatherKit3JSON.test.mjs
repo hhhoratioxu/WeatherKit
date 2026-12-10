@@ -5,12 +5,13 @@ globalThis.$environment = { "surge-version": "test" };
 globalThis.$persistentStore = { read: () => null, write: () => true };
 globalThis.$argument = { LogLevel: "OFF", Storage: "Argument" };
 
-const [{ Response }, { default: WeatherKit3 }, { default: ColorfulClouds }, { default: QWeather }, { FlatBufferRootProcessor }] = await Promise.all([
+const [{ Response }, { default: WeatherKit3 }, { default: ColorfulClouds }, { default: QWeather }, { FlatBufferRootProcessor }, { Console }] = await Promise.all([
     import("../src/process/Response.dev.mjs"),
     import("../src/class/WeatherKit3.mjs"),
     import("../src/class/ColorfulClouds.mjs"),
     import("../src/class/QWeather.mjs"),
     import("@nsnanocat/flatbuffer-root"),
+    import("@nsnanocat/util"),
 ]);
 
 const time = 1800000000;
@@ -273,6 +274,28 @@ test("WK3 daily and hourly forecasts merge without serializing their original pr
     assert.equal(body.forecastHourly.hours[0].temperature, 29);
     assert.deepEqual(body.forecastHourly.hours[1], apple.forecastHourly.hours[1]);
     assert.ok(stringify.mock.calls.every(({ arguments: [value] }) => !value?.days && !value?.hours));
+});
+
+test("Surge reports applied and passthrough sources only at the existing information levels", async t => {
+    const info = t.mock.method(Console, "info", () => {});
+    const reports = () => info.mock.calls.map(call => call.arguments[0]).filter(line => line.startsWith("[WeatherKit] "));
+    globalThis.$argument.LogLevel = "INFO";
+    globalThis.$argument.API = { ColorfulClouds: { Token: "fixture-private-token" } };
+    t.mock.method(ColorfulClouds.prototype, "ForecastHourly", async () => ({
+        metadata: { providerName: "彩云天气" },
+        hours: [{ forecastStart: time, temperature: 29 }],
+    }));
+
+    await Response(request("forecastHourly"), response());
+    const regionalRequest = request("currentWeather");
+    regionalRequest.url = regionalRequest.url.replace("country=CN", "country=US");
+    await Response(regionalRequest, response());
+    assert.deepEqual(reports(), ["[WeatherKit] 小时预报 · 已使用彩云天气", "[WeatherKit] 实况 · 沿用 Apple · 当前地区未启用替换"]);
+    assert.ok(info.mock.calls.every(call => !call.arguments.join(" ").includes("fixture-private-token")));
+
+    globalThis.$argument.LogLevel = "WARN";
+    await Response(request("forecastHourly"), response());
+    assert.equal(reports().length, 2);
 });
 
 test("malformed/error/oversized JSON responses are returned untouched without provider calls", async () => {
