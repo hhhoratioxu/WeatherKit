@@ -186,6 +186,55 @@ test("formal response handles v3 with the same business rules as dev", async t =
     assert.match(aq.metadata().providerName(), /Replacement/);
 });
 
+const cachedWeatherHeaders = {
+    "Content-Type": "application/vnd.apple.flatbuffer;messageType=WK3.Weather",
+    "Content-Length": "512",
+    "Content-Encoding": "gzip",
+    ETag: '"apple-version"',
+    "Last-Modified": "Thu, 03 Dec 2026 01:02:00 GMT",
+    Digest: "sha-256=apple",
+    "cache-control": "max-age=299, public, s-maxage=299",
+    "X-Keep": "apple",
+};
+
+test("a rewritten WK3 FlatBuffer has its own cache policy and loses the origin's validators", async t => {
+    mockProvider(t);
+    for (const handler of [Response, ResponseDev]) {
+        const output = await handler(globalThis.$request, {
+            status: 200,
+            headers: { ...cachedWeatherHeaders },
+            bodyBytes: fixture,
+        });
+        const aq = WK3.Weather.getRootAsWeather(new ByteBuffer(output.body)).airQuality();
+        assert.equal(aq.index(), 175);
+        assert.deepEqual(output.headers, {
+            "Content-Type": cachedWeatherHeaders["Content-Type"],
+            "X-Keep": "apple",
+            "Cache-Control": "no-store",
+        });
+        assert.equal(output.bodyBytes, undefined);
+    }
+});
+
+test("WK3 keeps the original cache headers when the FlatBuffer is unchanged", async () => {
+    const request = { ...globalThis.$request, url: globalThis.$request.url.replace(/dataSets=[^&]+/, "dataSets=forecastPeriodic") };
+    const original = { status: 200, headers: { ...cachedWeatherHeaders }, bodyBytes: fixture };
+    const output = await Response(request, original);
+    assert.deepEqual(output.body, fixture);
+    assert.deepEqual(output.headers, cachedWeatherHeaders);
+});
+
+test("WK3 passes an origin 304 through without adding a response body", async () => {
+    for (const handler of [Response, ResponseDev]) {
+        for (const key of ["status", "statusCode"]) {
+            const headers = { "Content-Type": cachedWeatherHeaders["Content-Type"], ETag: '"apple-version"' };
+            const input = { [key]: 304, headers: { ...headers } };
+            const output = await handler(globalThis.$request, input);
+            assert.deepEqual(output, { [key]: 304, headers });
+        }
+    }
+});
+
 test("dev v3 requests reuse the macOS country fix and retain requested dataSets", async t => {
     const getItem = Storage.getItem;
     t.mock.method(Storage, "getItem", function (key, ...args) {

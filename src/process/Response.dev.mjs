@@ -17,11 +17,15 @@ import logWeatherSources from "../function/logWeatherSources.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import providerNameToLogo from "../function/providerNameToLogo.mjs";
+import replaceWeatherKit3Body from "../function/replaceWeatherKit3Body.mjs";
 import setENV from "../function/setENV.mjs";
 /***************** Processing *****************/
 export async function Response($request, $response) {
     // 解构URL
     const url = new URL($request.url);
+    const isWeatherKit3 = url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v3/weather/");
+    // A conditional response has no weather payload to decode or replace.
+    if (isWeatherKit3 && ($response.status ?? $response.statusCode) === 304) return $response;
     // 解析格式
     const FORMAT = ($response.headers?.["Content-Type"] ?? $response.headers?.["content-type"])?.split(";")?.[0];
     Console.info(`FORMAT: ${FORMAT}`);
@@ -68,8 +72,7 @@ export async function Response($request, $response) {
             break;
         case "text/json":
         case "application/json": {
-            const isWeatherKit3JSON = url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v3/weather/");
-            if (!isWeatherKit3JSON) {
+            if (!isWeatherKit3) {
                 body = JSON.parse($response.body);
                 if (url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v1/availability/")) {
                     debugJSON("body", body);
@@ -170,10 +173,7 @@ export async function Response($request, $response) {
                 reportSources?.();
                 break;
             }
-            for (const key of Object.keys($response.headers ?? {})) if (["content-length", "content-encoding", "etag", "last-modified", "content-md5", "digest", "cache-control"].includes(key.toLowerCase())) delete $response.headers[key];
-            $response.headers["Cache-Control"] = "no-store";
-            $response.bodyBytes = undefined;
-            $response.body = text;
+            replaceWeatherKit3Body($response, text);
             reportSources?.(name => appliedSources.get(name));
             break;
         }
@@ -373,12 +373,14 @@ export async function Response($request, $response) {
                                     );
                                     const originalBytes = rawBody;
                                     if (Object.keys(patch).length > 0) rawBody = WeatherKit3.encode(ByteBuffer, patch);
+                                    const rewritten = rawBody.buffer !== originalBytes.buffer;
                                     let encodedWeather;
                                     reportSources?.(name => {
-                                        if (!Object.hasOwn(patch, name) || rawBody.buffer === originalBytes.buffer) return undefined;
+                                        if (!rewritten || !Object.hasOwn(patch, name)) return undefined;
                                         encodedWeather ??= WK3.Weather.getRootAsWeather(new flatbuffers.ByteBuffer(rawBody));
                                         return encodedWeather[name]()?.metadata()?.providerName();
                                     });
+                                    if (rewritten) return replaceWeatherKit3Body($response, rawBody);
                                     break;
                                 }
                             }
