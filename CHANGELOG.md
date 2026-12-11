@@ -1,3 +1,21 @@
+## v4.0.3-pre.1
+
+### 🆕 New Features
+  * none
+
+### 🛠️ Bug Fixes
+  * WK3 JSON 未改寫時保留 Apple 原始正文、ETag 和快取標頭。請求與設定的資料集沒有交集時，直接保留原始回應。
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * WK3 FlatBuffer 沿用 Apple 小時或每日預報時，省去預報產品的重複 JSON 比較。
+  * 補充原樣回傳、供應商失敗或回空、HTTP 304 和 FlatBuffer 預報比較的回歸測試。
+
 ## v4.0.2
 
 ### 🆕 New Features
