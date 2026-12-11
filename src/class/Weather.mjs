@@ -24,9 +24,11 @@ export default class Weather {
      * 将新的气象数组合并到原始气象数组
      * @param {array} to - 原始气象数组
      * @param {array} from - 新的气象数组
-     * @returns {array} 原始气象数组
+     * @param {boolean} preserveOriginal - Keep the original array and its entries intact.
+     * @returns {array} 合并后的气象数组 / Merged forecast array.
      */
-    static mergeForecast(to = [], from = []) {
+    static mergeForecast(to = [], from = [], preserveOriginal = false) {
+        let merged = to;
         let i = 0,
             j = 0;
         while (i < to.length) {
@@ -34,12 +36,16 @@ export default class Weather {
             const newForecastStart = j < from.length ? from[j].forecastStart : Number.POSITIVE_INFINITY;
 
             if (forecastStart === newForecastStart) {
+                if (preserveOriginal) {
+                    if (merged === to) merged = to.slice();
+                    merged[i] = { ...to[i] };
+                }
                 //Console.debug(`${i}: ${newForecastStart} -> ${forecastStart}`);
                 // 原地把 from[j] 的字段合入 to[i]（A 冲突字段保留 or 被覆盖，看你需要）
                 if (Object.hasOwn(from[j], "daytimeForecast")) from[j].daytimeForecast = { ...to[i].daytimeForecast, ...from[j].daytimeForecast };
                 if (Object.hasOwn(from[j], "overnightForecast")) from[j].overnightForecast = { ...to[i].overnightForecast, ...from[j].overnightForecast };
                 if (Object.hasOwn(from[j], "restOfDayForecast")) from[j].restOfDayForecast = { ...to[i].restOfDayForecast, ...from[j].restOfDayForecast };
-                Object.assign(to[i], from[j]); // 或者：Object.assign(to[i], {/* 自定义映射 */})
+                Object.assign(merged[i], from[j]);
                 i++;
                 j++;
             } else if (newForecastStart < forecastStart) {
@@ -50,7 +56,7 @@ export default class Weather {
                 i++; // to 无匹配，保留 to[i]
             }
         }
-        return to; // 可选：返回同一个引用
+        return merged;
     }
 
     static ConvertWeatherCode(skycon) {
