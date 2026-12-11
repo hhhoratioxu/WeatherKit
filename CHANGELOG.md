@@ -1,3 +1,22 @@
+## v4.0.2
+
+### 🆕 New Features
+  * none
+
+### 🛠️ Bug Fixes
+  * 修復 Surge iOS WebView 讀取原始參數字串而忽略模組設定的問題。選擇 `Storage=Argument` 時，`WAQI_InstantCast_US` 等模組設定依既有順序優先於 BoxJs。
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * 補充 Surge WebView 的設定順序、WK3 JSON／FlatBuffer 空氣品質及 Loon 物件參數回歸測試。
+
+## v4.0.0-beta5
+
 ### 🆕 New Features
   * 新增 WeatherKit v3 天气接口支持：当前天气、逐日与逐小时预报、下一小时降水、气象预警和空气质量均可替换或补齐，行为与 v2 对齐。
   * Surge、Loon、Quantumult X、Stash 与 Egern 正式版模块新增 `api.v3.weather` 响应规则，与 v2 拆分匹配。

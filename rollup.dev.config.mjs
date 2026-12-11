@@ -2,6 +2,7 @@ import path from "node:path";
 import alias from "@rollup/plugin-alias";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import pkg from "./package.json" with { type: "json" };
+import storageArgument from "./rollup.storage-argument.mjs";
 
 export default [
     {
@@ -21,6 +22,7 @@ export default [
                 ],
             }),
             nodeResolve(),
+            storageArgument,
         ],
     },
     {
@@ -40,6 +42,7 @@ export default [
                 ],
             }),
             nodeResolve(),
+            storageArgument,
         ],
     },
 ];

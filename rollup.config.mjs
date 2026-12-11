@@ -3,6 +3,7 @@ import alias from "@rollup/plugin-alias";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import terser from "@rollup/plugin-terser";
 import pkg from "./package.json" with { type: "json" };
+import storageArgument from "./rollup.storage-argument.mjs";
 
 export default [
     {
@@ -22,6 +23,7 @@ export default [
                 ],
             }),
             nodeResolve(),
+            storageArgument,
             terser(),
         ],
     },
@@ -42,6 +44,7 @@ export default [
                 ],
             }),
             nodeResolve(),
+            storageArgument,
             terser(),
         ],
     },
