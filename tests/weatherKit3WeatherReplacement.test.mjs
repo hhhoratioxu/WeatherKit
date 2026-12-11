@@ -14,8 +14,9 @@ const [{ Response }, { Request }, { default: ColorfulClouds }] = await Promise.a
 function buildWeather({ futureCurrentField = false } = {}) {
 	const builder = new Builder(4096);
 	const airQuality = WK3.Codec.encode("AirQuality", builder, { metadata: { providerName: "synthetic" }, pollutants: [] });
-	const forecastDaily = WK3.Codec.encode("DailyForecastData", builder, { days: [{ forecastStart: 1763200000, temperatureMax: 30 }] });
-	const forecastHourly = WK3.Codec.encode("HourlyForecastData", builder, { hours: [{ forecastStart: 1763200000, temperature: 21 }] });
+	const forecastMetadata = { providerName: "Apple", temporarilyUnavailable: false };
+	const forecastDaily = WK3.Codec.encode("DailyForecastData", builder, { metadata: forecastMetadata, days: [{ forecastStart: 1763200000, temperatureMax: 30 }] });
+	const forecastHourly = WK3.Codec.encode("HourlyForecastData", builder, { metadata: forecastMetadata, hours: [{ forecastStart: 1763200000, temperature: 21 }] });
 	const forecastPeriodic = WK3.Codec.encode("PeriodicForecasts", builder, { forecasts: [] });
 	const historicalComparisons = WK3.Codec.encode("HistoricalComparisons", builder, { comparisons: [] });
 	const weatherChanges = WK3.Codec.encode("WeatherChanges", builder, { changes: [] });
@@ -115,4 +116,13 @@ test("disabled or native-provider weather stays byte-identical", async t => {
     globalThis.$argument.DataSets = "currentWeather,forecastDaily,forecastHourly";
     globalThis.$argument.Weather.Provider = "WeatherKit";
     assert.deepEqual((await response()).body, source);
+});
+
+test("untouched WK3 FlatBuffer forecasts skip JSON comparisons", async t => {
+    globalThis.$argument.Weather.Provider = "WeatherKit";
+    const stringify = t.mock.method(JSON, "stringify");
+    const output = await response();
+    assert.deepEqual(output.body, source);
+    const serializedForecasts = stringify.mock.calls.filter(({ arguments: [product] }) => Array.isArray(product?.days) || Array.isArray(product?.hours));
+    assert.equal(serializedForecasts.length, 0);
 });

@@ -299,7 +299,8 @@ export async function Response($request, $response) {
                                             let input = original || undefined;
                                             if (input && !preserveForecast) input = JSON.parse(JSON.stringify(input));
                                             const result = await inject(input, Settings, enviroments, preserveForecast);
-                                            if (result?.metadata && result.metadata.temporarilyUnavailable !== true && JSON.stringify(result) !== JSON.stringify(original)) patch[name] = result;
+                                            if (!result?.metadata || result.metadata.temporarilyUnavailable === true || result === original) return;
+                                            if (JSON.stringify(result) !== JSON.stringify(original)) patch[name] = result;
                                         } catch (error) {
                                             Console.warn("WeatherKit.api.v3.weather", `preserved ${name}: ${error?.name ?? "Error"}`);
                                         }
