@@ -238,6 +238,31 @@ test("EAQI's unsupported CO sub-index does not roll back the whole AQ product", 
     assert.equal(co.index, -1, "internal sub-index sentinel passes through without special handling");
 });
 
+test("short US InstantCast spelling uses the same AQI and source label", async () => {
+    const apple = appleBody();
+    apple.airQuality = {
+        metadata,
+        index: 41,
+        categoryIndex: 1,
+        scale: "HJ6332012.2604",
+        previousDayComparison: "SAME",
+        pollutants: [{ pollutantType: "PM2_5", amount: 25, units: "MICROGRAMS_PER_CUBIC_METER" }],
+    };
+    const query = request("airQuality");
+    const calculate = async algorithm => {
+        globalThis.$argument.DataSets = ["airQuality"];
+        globalThis.$argument.AirQuality = { Calculate: { Algorithm: algorithm }, Comparison: { ReplaceWhenCurrentChange: false } };
+        return JSON.parse((await Response(query, response(apple))).body).airQuality;
+    };
+
+    const expected = await calculate("WAQI_InstantCast_US");
+    const abbreviated = await calculate("WAQI_instcast_US");
+
+    assert.equal(expected.scale, "EPA_NowCast");
+    assert.match(expected.metadata.providerName, /WAQI InstantCast/);
+    assert.deepEqual(abbreviated, expected);
+});
+
 test("unserializable provider graphs preserve the original product", async t => {
     t.mock.method(ColorfulClouds.prototype, "CurrentWeather", async () => ({ metadata: { providerName: "彩云天气" }, temperature: 27, extra: 1n }));
     const output = JSON.parse((await Response(request("currentWeather"), response())).body);

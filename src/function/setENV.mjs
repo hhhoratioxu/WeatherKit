@@ -17,6 +17,12 @@ export default function setENV(name, platforms, database) {
     string2array("Weather.Replace");
     string2array("AirQuality.Current.Index.Replace");
     string2array("AirQuality.Current.Pollutants.Units.Replace");
+    const algorithmPath = "AirQuality.Calculate.Algorithm";
+    const algorithm = _.get(Settings, algorithmPath);
+    // Use the same spelling for the AQI calculation and its displayed attribution.
+    if (typeof algorithm === "string" && /^WAQI_Inst(?:ant)?Cast_US$/i.test(algorithm.trim())) {
+        _.set(Settings, algorithmPath, "WAQI_InstantCast_US");
+    }
     /***************** Caches *****************/
     //Console.debug(`typeof Caches: ${typeof Caches}`, `Caches: ${JSON.stringify(Caches)}`);
     /***************** Configs *****************/
