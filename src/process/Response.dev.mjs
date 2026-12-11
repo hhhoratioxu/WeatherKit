@@ -69,110 +69,99 @@ export async function Response($request, $response) {
             break;
         case "text/json":
         case "application/json": {
-            // v3 天气的 JSON 可能因 binary-body-mode 以 bodyBytes 到达；仅 200 且可解析时处理，否则原样透传。
-            // v3 weather JSON may arrive as bodyBytes under binary-body-mode; process only 200 and parseable bodies, else pass through.
             const isWeatherKit3JSON = url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v3/weather/");
-            let rawText;
-            let skipDefaultWrite = false;
             if (isWeatherKit3JSON) {
                 if ($response.status !== 200) break;
-                // JSON 最多 4 MiB；超限、非对象或解析失败均原样透传 / JSON is capped at 4 MiB; oversize, non-object or parse failures pass through untouched.
-                rawText = $response.bodyBytes ? new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array($response.bodyBytes)) : $response.body;
-                if ((typeof rawText === "string" ? rawText.length : 0) > 4 * 1024 * 1024) break;
+                const parameters = parseWeatherKitURL(url);
+                const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
+                if (dataSets.length === 0) break;
+
+                // WK3 JSON may arrive as bytes under binary-body-mode. Keep invalid or oversized responses intact.
                 try {
-                    body = JSON.parse(rawText);
+                    const text = $response.bodyBytes ? new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array($response.bodyBytes)) : $response.body;
+                    if (typeof text !== "string" || text.length > 4 * 1024 * 1024) break;
+                    body = JSON.parse(text);
                 } catch {
                     break;
                 }
                 if (!body || typeof body !== "object" || Array.isArray(body)) break;
-            } else body = JSON.parse($response.body);
-            switch (url.hostname) {
-                case "weatherkit.apple.com":
-                    // 路径判断
-                    switch (url.pathname) {
-                        default:
-                            if (url.pathname.startsWith("/api/v3/weather/")) {
-                                Console.info("🟪 WeatherKit.api.v3.weather (JSON)");
-                                const parameters = parseWeatherKitURL(url);
-                                const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
-                                let changed = false;
-                                if (dataSets.length > 0) {
-                                    // REST JSON 表示沿用标量形状，供应商按标量产出 / REST JSON uses scalar shapes, so providers produce scalars.
-                                    const providerParameters = { ...parameters, version: "v2", weatherKitLanguage: body.weatherAlerts?.metadata?.language };
-                                    const enviroments = {
-                                        colorfulClouds: new ColorfulClouds(providerParameters, Settings?.API?.ColorfulClouds?.Token || "Y2FpeXVuX25vdGlmeQ=="),
-                                        qWeather: new QWeather(providerParameters, Settings?.API?.QWeather?.Token || "bdd98ec1d87747f3a2e8b1741a5af796", Settings?.API?.QWeather?.Host),
-                                        waqi: new WAQI(parameters, Settings?.API?.WAQI?.Token),
-                                        country: parameters.country,
-                                    };
-                                    const replaceWeather = async (name, inject) => {
-                                        const original = body[name];
-                                        try {
-                                            const preserveForecast = name === "forecastDaily" || name === "forecastHourly";
-                                            const input = original === undefined || preserveForecast ? original : JSON.parse(JSON.stringify(original));
-                                            const result = await inject(input);
-                                            if (result?.metadata && result.metadata.temporarilyUnavailable !== true) {
-                                                body[name] = result;
-                                                changed = true;
-                                            }
-                                        } catch (error) {
-                                            Console.warn("WeatherKit.api.v3.weather", `preserved ${name}: ${error?.name ?? "Error"}`);
-                                        }
-                                    };
-                                    await Promise.all(
-                                        dataSets.map(async dataSet => {
-                                            switch (dataSet) {
-                                                case "airQuality":
-                                                    // 物理缺失时按既有补齐语义注入 / Backfill when physically missing, as in the binary path.
-                                                    await replaceWeather("airQuality", product => InjectAirQuality(product, Settings, Caches, enviroments));
-                                                    break;
-                                                case "currentWeather":
-                                                    await replaceWeather("currentWeather", product => InjectCurrentWeather(product, Settings, enviroments));
-                                                    break;
-                                                case "forecastDaily":
-                                                    await replaceWeather("forecastDaily", product => InjectForecastDaily(product, Settings, enviroments, true));
-                                                    break;
-                                                case "forecastHourly":
-                                                    await replaceWeather("forecastHourly", product => InjectForecastHourly(product, Settings, enviroments, true));
-                                                    break;
-                                                case "forecastNextHour":
-                                                    await replaceWeather("forecastNextHour", product => InjectForecastNextHour(product, Settings, enviroments));
-                                                    break;
-                                                case "weatherAlerts":
-                                                    await replaceWeather("weatherAlerts", product => InjectWeatherAlerts(product, Settings, enviroments));
-                                                    break;
-                                                default:
-                                                    break;
-                                            }
-                                        }),
-                                    );
-                                }
-                                skipDefaultWrite = true;
-                                let text;
-                                try {
-                                    text = JSON.stringify(body);
-                                } catch {
-                                    // 不可序列化的结果保留原包（控制流，不是数值防御）/ Unserializable results keep the original package (control flow, not value defense).
-                                    break;
-                                }
-                                // 仅在实际改写时重写并清理缓存验证头 / Rewrite and revalidate headers only when actually changed.
-                                if (changed) {
-                                    // 改写后移除旧正文长度、编码与缓存验证头；bodyBytes 旧载荷一并移除。
-                                    // After rewriting, drop stale length/encoding/cache-validation headers and any old bodyBytes payload.
-                                    for (const key of Object.keys($response.headers ?? {})) if (["content-length", "content-encoding", "etag", "last-modified", "content-md5", "digest", "cache-control"].includes(key.toLowerCase())) delete $response.headers[key];
-                                    $response.headers["Cache-Control"] = "no-store";
-                                    $response.bodyBytes = undefined;
-                                    $response.body = text;
-                                }
-                            } else if (url.pathname.startsWith("/api/v1/availability/")) {
-                                Console.debug(`body: ${JSON.stringify(body)}`);
-                                body = mergeWeatherKitAvailability(body, Configs?.Availability?.v2);
-                            }
-                            break;
+
+                Console.info("🟪 WeatherKit.api.v3.weather (JSON)");
+                // REST JSON uses scalar shapes, so providers produce scalars.
+                const providerParameters = { ...parameters, version: "v2", weatherKitLanguage: body.weatherAlerts?.metadata?.language };
+                const enviroments = {
+                    colorfulClouds: new ColorfulClouds(providerParameters, Settings?.API?.ColorfulClouds?.Token || "Y2FpeXVuX25vdGlmeQ=="),
+                    qWeather: new QWeather(providerParameters, Settings?.API?.QWeather?.Token || "bdd98ec1d87747f3a2e8b1741a5af796", Settings?.API?.QWeather?.Host),
+                    waqi: new WAQI(parameters, Settings?.API?.WAQI?.Token),
+                    country: parameters.country,
+                };
+                let changed = false;
+                const replaceWeather = async (name, inject, mutatesInput = false) => {
+                    const original = body[name];
+                    try {
+                        // AQ and alert helpers can mutate an input product. Compare their copy with its snapshot.
+                        const snapshot = mutatesInput && original !== undefined ? JSON.stringify(original) : undefined;
+                        const input = snapshot === undefined ? original : JSON.parse(snapshot);
+                        const result = await inject(input);
+                        if (!result?.metadata || result.metadata.temporarilyUnavailable === true || result === original) return;
+                        if (snapshot !== undefined && JSON.stringify(result) === snapshot) return;
+                        body[name] = result;
+                        changed = true;
+                    } catch (error) {
+                        Console.warn("WeatherKit.api.v3.weather", `preserved ${name}: ${error?.name ?? "Error"}`);
                     }
+                };
+                await Promise.all(
+                    dataSets.map(async dataSet => {
+                        switch (dataSet) {
+                            case "airQuality":
+                                // Backfill when physically missing, as in the binary path.
+                                await replaceWeather("airQuality", product => InjectAirQuality(product, Settings, Caches, enviroments), true);
+                                break;
+                            case "currentWeather":
+                                await replaceWeather("currentWeather", product => InjectCurrentWeather(product, Settings, enviroments));
+                                break;
+                            case "forecastDaily":
+                                await replaceWeather("forecastDaily", product => InjectForecastDaily(product, Settings, enviroments, true));
+                                break;
+                            case "forecastHourly":
+                                await replaceWeather("forecastHourly", product => InjectForecastHourly(product, Settings, enviroments, true));
+                                break;
+                            case "forecastNextHour":
+                                await replaceWeather("forecastNextHour", product => InjectForecastNextHour(product, Settings, enviroments));
+                                break;
+                            case "weatherAlerts":
+                                await replaceWeather("weatherAlerts", product => InjectWeatherAlerts(product, Settings, enviroments), true);
+                                break;
+                            default:
+                                break;
+                        }
+                    }),
+                );
+                if (!changed) break;
+
+                let text;
+                try {
+                    text = JSON.stringify(body);
+                } catch {
+                    // Preserve the original response if the replacement cannot be serialized.
                     break;
+                }
+                for (const key of Object.keys($response.headers ?? {})) {
+                    if (["content-length", "content-encoding", "etag", "last-modified", "content-md5", "digest", "cache-control"].includes(key.toLowerCase())) delete $response.headers[key];
+                }
+                $response.headers["Cache-Control"] = "no-store";
+                $response.bodyBytes = undefined;
+                $response.body = text;
+                break;
             }
-            if (!skipDefaultWrite) $response.body = JSON.stringify(body);
+
+            body = JSON.parse($response.body);
+            if (url.hostname === "weatherkit.apple.com" && url.pathname.startsWith("/api/v1/availability/")) {
+                Console.debug(`body: ${JSON.stringify(body)}`);
+                body = mergeWeatherKitAvailability(body, Configs?.Availability?.v2);
+            }
+            $response.body = JSON.stringify(body);
             break;
         }
         case "application/vnd.apple.flatbuffer":

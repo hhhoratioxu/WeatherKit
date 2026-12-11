@@ -120,12 +120,62 @@ test("provider's unavailable result preserves usable Apple data and attribution"
     assert.equal(output.currentWeather.temperature, 20);
 });
 
-test("unselected products and unknown roots pass through byte-identical", async () => {
+test("unselected products pass through before decoding the JSON or serializing the body", async t => {
     globalThis.$argument.DataSets = ["forecastPeriodic"];
     const input = response();
+    input.bodyBytes = new TextEncoder().encode(input.body);
+    delete input.body;
+    const originalBytes = input.bodyBytes;
+    const decode = t.mock.method(TextDecoder.prototype, "decode");
     const output = await Response(request(), input);
-    assert.equal(output.body, input.body);
+    assert.equal(decode.mock.callCount(), 0);
+    assert.equal(output.bodyBytes, originalBytes);
     assert.equal(output.headers.ETag, "old");
+});
+
+test("WK3 JSON weather retained from Apple keeps original bytes and cache headers", async t => {
+    globalThis.$argument.DataSets = ["currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"];
+    globalThis.$argument.Weather.Provider = "WeatherKit";
+    globalThis.$argument.WeatherAlerts = { Provider: "WeatherKit" };
+    const original = { ...appleBody(), forecastNextHour: { metadata, minutes: [] } };
+    const raw = JSON.stringify(original, null, 2);
+    const input = response();
+    input.bodyBytes = new TextEncoder().encode(raw);
+    delete input.body;
+    input.headers["Cache-Control"] = "public, max-age=120";
+    const originalBytes = input.bodyBytes;
+    const originalHeaders = { ...input.headers };
+    const stringify = t.mock.method(JSON, "stringify");
+    const output = await Response(request("currentWeather,forecastDaily,forecastHourly,forecastNextHour,weatherAlerts"), input);
+    assert.equal(output.body, undefined);
+    assert.equal(output.bodyBytes, originalBytes);
+    assert.deepEqual(output.headers, originalHeaders);
+    assert.equal(stringify.mock.calls.filter(({ arguments: [value] }) => value?.unknownRoot).length, 0);
+});
+
+test("failed and empty forecast results keep the original JSON and validators", async t => {
+    globalThis.$argument.DataSets = ["forecastDaily", "forecastHourly"];
+    t.mock.method(ColorfulClouds.prototype, "Daily", async () => {
+        throw new Error("offline");
+    });
+    t.mock.method(ColorfulClouds.prototype, "ForecastHourly", async () => undefined);
+    const input = response();
+    const original = JSON.stringify(appleBody(), null, 2);
+    input.body = original;
+    const originalHeaders = { ...input.headers };
+    const stringify = t.mock.method(JSON, "stringify");
+    const output = await Response(request("forecastDaily,forecastHourly"), input);
+    assert.equal(output.body, original);
+    assert.deepEqual(output.headers, originalHeaders);
+    assert.equal(stringify.mock.calls.filter(({ arguments: [value] }) => value?.unknownRoot).length, 0);
+});
+
+test("WK3 JSON 304 preserves the empty response and cache validators", async t => {
+    const input = { status: 304, headers: { "Content-Type": "application/json", ETag: '"weather-1"' } };
+    const decode = t.mock.method(TextDecoder.prototype, "decode");
+    const output = await Response(request(), input);
+    assert.deepEqual(output, { status: 304, headers: { "Content-Type": "application/json", ETag: '"weather-1"' } });
+    assert.equal(decode.mock.callCount(), 0);
 });
 
 test("EAQI's unsupported CO sub-index does not roll back the whole AQ product", async t => {
