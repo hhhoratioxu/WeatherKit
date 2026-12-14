@@ -20,9 +20,42 @@ export default class Weather {
         return Math.min(uvIndex, 11);
     }
 
+    static provider(settings, override) {
+        const selected = settings?.[override];
+        return !selected || selected === "Inherit" ? settings?.Provider : selected;
+    }
+
+    static keepApple(name, product) {
+        // An empty alert list is valid. Never add an alert based solely on a missing collection.
+        if (name === "weatherAlerts") return true;
+        if (!product || product.metadata?.temporarilyUnavailable === true) return false;
+        switch (name) {
+            case "currentWeather":
+                return Weather.hasWeatherValue(product);
+            case "forecastHourly":
+            case "forecastDaily": {
+                const rows = name === "forecastDaily" ? product.days : product.hours;
+                return Array.isArray(rows) && rows.some(Weather.isForecastRow);
+            }
+            case "airQuality":
+                return Number.isFinite(product.index);
+            default:
+                return false;
+        }
+    }
+
+    static isForecastRow(row) {
+        return Number.isFinite(row?.forecastStart) && row.forecastStart > 0 && Weather.hasWeatherValue(row);
+    }
+
     // Provider metadata only describes a product when at least one forecast row was usable.
-    static mergeProduct(original, replacement, key) {
+    static mergeProduct(original, replacement, key, fill = false) {
         if (!replacement?.metadata || replacement.metadata.temporarilyUnavailable === true) return original;
+        if (fill) {
+            const incoming = replacement[key];
+            if (!Array.isArray(incoming) || !incoming.length || !incoming.every(Weather.isForecastRow)) return original;
+            return { ...original, ...replacement, metadata: { ...original?.metadata, ...replacement.metadata, temporarilyUnavailable: false } };
+        }
         const rows = original?.[key];
         if (!Array.isArray(rows) || !Array.isArray(replacement[key])) return original;
         const merged = Weather.mergeForecast(rows, replacement[key], true);
@@ -48,7 +81,7 @@ export default class Weather {
         while (i < to.length && j < from.length) {
             const forecastStart = to[i]?.forecastStart;
             const newForecastStart = from[j]?.forecastStart;
-            if (!Number.isFinite(newForecastStart) || newForecastStart <= 0 || !Weather.hasWeatherValue(from[j])) {
+            if (!Weather.isForecastRow(from[j])) {
                 j++;
                 continue;
             }

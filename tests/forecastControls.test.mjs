@@ -76,3 +76,91 @@ for (const [name, codec] of formats) {
         assert.equal(result.forecastDaily.days[0].temperatureMax, 22);
     });
 }
+
+const qSource = { ...metadata, providerName: "和风天气" };
+const current = { metadata, temperature: 0 };
+const datasets = ["currentWeather", "forecastHourly", "forecastDaily"];
+function mockSources(t) {
+    return [
+        t.mock.method(Caiyun.prototype, "CurrentWeather", async () => ({ metadata: source, temperature: 15 })),
+        t.mock.method(Caiyun.prototype, "ForecastHourly", async () => ({ metadata: source, hours: [{ forecastStart: now, temperature: 16 }] })),
+        t.mock.method(Caiyun.prototype, "Daily", async () => ({ metadata: source, days: [{ forecastStart: now, temperatureMax: 17 }] })),
+        t.mock.method(QWeather.prototype, "WeatherNow", async () => ({ metadata: qSource, temperature: 25 })),
+        t.mock.method(QWeather.prototype, "Hourly", async () => ({ metadata: qSource, hours: [{ forecastStart: now, temperature: 26 }] })),
+        t.mock.method(QWeather.prototype, "Daily", async () => ({ metadata: qSource, days: [{ forecastStart: now, temperatureMax: 27 }] })),
+    ];
+}
+const counts = providers => providers.map(f => f.mock.callCount());
+for (const [name, codec] of formats) {
+    test(`${name} routes each weather product independently and respects region and URL filters`, async t => {
+        const providers = mockSources(t);
+        const weather = { CurrentProvider: "QWeather", HourlyProvider: "Inherit", DailyProvider: "WeatherKit" };
+        const { result } = await replay(codec, { datasets, weather });
+        assert.deepEqual(counts(providers), [0, 1, 0, 1, 0, 0]);
+        assert.equal(result.currentWeather.temperature, 25);
+        assert.equal(result.forecastHourly.hours[0].temperature, 16);
+        assert.equal(result.forecastDaily.days[0].temperatureMax, 22);
+        (await replay(codec, { datasets, weather, query: "country=GB" })).unchanged();
+        (await replay(codec, { datasets: ["forecastHourly"], weather: { HourlyProvider: "WeatherKit", DailyProvider: "QWeather" } })).unchanged();
+        assert.deepEqual(counts(providers), [0, 1, 0, 1, 0, 0]);
+    });
+    test(`${name} AppleFirst keeps valid zero-degree and full Apple forecasts, fills missing products`, async t => {
+        const providers = mockSources(t);
+        const weather = { Mode: "AppleFirst", HourlyProvider: "QWeather" };
+        (await replay(codec, { weather, body: { ...apple, currentWeather: current } })).unchanged();
+        assert.deepEqual(counts(providers), [0, 0, 0, 0, 0, 0]);
+        const input = { forecastDaily: { metadata: { ...metadata, temporarilyUnavailable: true }, days: [] } };
+        const { result } = await replay(codec, { weather, body: input, datasets });
+        assert.deepEqual(counts(providers), [1, 0, 1, 0, 1, 0]);
+        assert.equal(result.currentWeather.temperature, 15);
+        assert.equal(result.forecastHourly.hours[0].temperature, 26);
+        assert.equal(result.forecastDaily.days[0].temperatureMax, 17);
+        assert.equal(result.forecastDaily.metadata.temporarilyUnavailable, false);
+    });
+    test(`${name} AppleFirst fills only empty rows and rejects empty or failed providers`, async t => {
+        const providers = mockSources(t);
+        const weather = { Mode: "AppleFirst" };
+        const input = { ...apple, forecastHourly: { metadata, hours: [] } };
+        const good = await replay(codec, { weather, body: input });
+        assert.equal(good.result.forecastHourly.hours[0].temperature, 16);
+        providers[1].mock.mockImplementation(async () => ({ metadata: source, hours: [] }));
+        (await replay(codec, { weather, body: input })).unchanged();
+        providers[1].mock.mockImplementation(async () => {
+            throw new Error("offline");
+        });
+        (await replay(codec, { weather, body: input })).unchanged();
+        assert.deepEqual(counts(providers), [0, 3, 0, 0, 0, 0]);
+    });
+    test(`${name} Apple mode leaves all bytes intact even with per-product overrides`, async t => {
+        const providers = mockSources(t);
+        const minutely = t.mock.method(Caiyun.prototype, "Minutely", async () => undefined);
+        (await replay(codec, { weather: { Mode: "Apple", DailyProvider: "QWeather" }, datasets: [...datasets, "forecastNextHour"] })).unchanged();
+        assert.equal(minutely.mock.callCount(), 0);
+        assert.deepEqual(counts(providers), [0, 0, 0, 0, 0, 0]);
+    });
+}
+test("AppleFirst preserves healthy Apple AQI zero and empty warnings without supplier requests", async t => {
+    const aq = t.mock.method(Caiyun.prototype, "CurrentAirQuality", async () => undefined);
+    const alerts = t.mock.method(QWeather.prototype, "WeatherAlertWeb", async () => undefined);
+    (await replay(null, { weather: { Mode: "AppleFirst" }, body: { airQuality: { metadata, index: 0, scale: "HJ6332012" }, weatherAlerts: { metadata, alerts: [] } } })).unchanged();
+    assert.equal(aq.mock.callCount() + alerts.mock.callCount(), 0);
+});
+test("Apple mode passes through availability and detail requests", async () => {
+    globalThis.$argument = { Storage: "Argument", LogLevel: "OFF", Weather: { Mode: "Apple" } };
+    const request = { method: "GET", url: "https://weatherkit.apple.com/api/v1/weatherAlerts?ids=31.25,121.5&country=CN", headers: {} };
+    for (const file of ["Request", "Request.dev"]) {
+        const { Request } = await import(`../src/process/${file}.mjs`);
+        assert.deepEqual(await Request(structuredClone(request)), { $request: request, $response: undefined });
+    }
+    const input = { status: 200, headers: { "Content-Type": "application/json" }, body: "{  }" };
+    const out = await Response({ ...request, url: "https://weatherkit.apple.com/api/v1/availability/zh-Hans/31.25/121.5" }, structuredClone(input));
+    assert.deepEqual(out, input);
+});
+
+test("subsequent invocations inherit the actual legacy setting without retaining a previous override", async t => {
+    const calls = mockSources(t);
+    await replay(null, { weather: { Mode: "Apple", HourlyProvider: "QWeather" } });
+    const { result } = await replay(null, { weather: { Provider: "ColorfulClouds" } });
+    assert.equal(result.forecastHourly.hours[0].temperature, 16);
+    assert.deepEqual(counts(calls), [0, 1, 1, 0, 0, 0]);
+});

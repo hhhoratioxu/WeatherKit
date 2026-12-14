@@ -1,3 +1,22 @@
+## v4.0.3-pre.4
+
+### 🆕 New Features
+  * 實況、每小時及每日預報可各自選擇資料源，預設跟隨原有 Weather.Provider。
+  * 新增 Apple 優先和 Apple 原始模式。前者僅補缺失或明確不可用的天氣產品，後者停用腳本資料改寫。
+
+### 🛠️ Bug Fixes
+  * 修正 WK3 和風天氣的座標型別及 WK2 無原始降水向量時的編碼。
+  * 隔離不同請求的設定，避免上一個請求的選擇沿用到下一次。
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * 保留原有地區限制和資料集設定。未啟用新選項時沿用原有替換模式。
+
 ## v4.0.3-pre.3
 
 ### 🆕 New Features

@@ -32,6 +32,8 @@ export async function Response($request, $response) {
      */
     const { Settings, Caches, Configs } = setENV("iRingo", "WeatherKit", database);
     Console.logLevel = Settings.LogLevel;
+    if (Settings.Weather?.Mode === "Apple") return $response;
+    const appleFirst = Settings.Weather?.Mode === "AppleFirst";
     // 创建空数据
     let body = {};
     // 格式判断
@@ -113,6 +115,7 @@ export async function Response($request, $response) {
                 };
                 await Promise.all(
                     dataSets.map(async dataSet => {
+                        if (appleFirst && Weather.keepApple(dataSet, body[dataSet])) return;
                         switch (dataSet) {
                             case "airQuality":
                                 // Backfill when physically missing, as in the binary path.
@@ -201,8 +204,26 @@ export async function Response($request, $response) {
                                         country: parameters.country,
                                     };
 
+                                    // A failed provider must not discard other WK2 products or rewrite the original slot.
+                                    const replaceWeather = async (name, inject) => {
+                                        const original = body[name];
+                                        try {
+                                            const updated = await inject(original, Settings, enviroments);
+                                            if (updated !== original && updated?.metadata && updated.metadata.temporarilyUnavailable !== true) {
+                                                body[name] = updated;
+                                                return;
+                                            }
+                                        } catch (error) {
+                                            Console.warn("WeatherKit.api.v2.weather", `preserved ${name}: ${error?.name ?? "Error"}`);
+                                        }
+                                        delete body[name];
+                                    };
                                     await Promise.all(
                                         dataSets.map(async dataSet => {
+                                            if (appleFirst && Weather.keepApple(dataSet, body[dataSet])) {
+                                                delete body[dataSet];
+                                                return;
+                                            }
                                             switch (dataSet) {
                                                 case "airQuality": {
                                                     if (Settings?.LogLevel === "DEBUG" || Settings?.LogLevel === "ALL") {
@@ -216,19 +237,15 @@ export async function Response($request, $response) {
                                                         matchEnum.weatherCondition();
                                                         matchEnum.pressureTrend();
                                                     }
-                                                    body.currentWeather = await InjectCurrentWeather(body.currentWeather, Settings, enviroments);
+                                                    await replaceWeather("currentWeather", InjectCurrentWeather);
                                                     break;
                                                 }
                                                 case "forecastDaily": {
-                                                    const updated = await InjectForecastDaily(body.forecastDaily, Settings, enviroments);
-                                                    if (updated === body.forecastDaily) delete body.forecastDaily;
-                                                    else body.forecastDaily = updated;
+                                                    await replaceWeather("forecastDaily", InjectForecastDaily);
                                                     break;
                                                 }
                                                 case "forecastHourly": {
-                                                    const updated = await InjectForecastHourly(body.forecastHourly, Settings, enviroments);
-                                                    if (updated === body.forecastHourly) delete body.forecastHourly;
-                                                    else body.forecastHourly = updated;
+                                                    await replaceWeather("forecastHourly", InjectForecastHourly);
                                                     break;
                                                 }
                                                 case "forecastNextHour": {
@@ -237,10 +254,7 @@ export async function Response($request, $response) {
                                                         matchEnum.conditionType();
                                                         matchEnum.forecastToken();
                                                     }
-                                                    const nextHour = await InjectForecastNextHour(body.forecastNextHour, Settings, enviroments);
-                                                    // WK2 只编码补丁中的产品。未补齐时保留 Apple 原始槽位。
-                                                    if (nextHour === body.forecastNextHour) delete body.forecastNextHour;
-                                                    else body.forecastNextHour = nextHour;
+                                                    await replaceWeather("forecastNextHour", InjectForecastNextHour);
                                                     break;
                                                 }
                                                 case "news": {
@@ -315,6 +329,7 @@ export async function Response($request, $response) {
 
                                     await Promise.all(
                                         dataSets.map(async dataSet => {
+                                            if (appleFirst && Weather.keepApple(dataSet, body[dataSet])) return;
                                             if (failed.has(dataSet)) {
                                                 Console.warn(`WeatherKit.api.v3.weather`, `skip failed dataSet: ${dataSet}`);
                                                 return;
@@ -406,7 +421,7 @@ async function InjectCurrentWeather(currentWeather, Settings, enviroments) {
         return currentWeather;
     }
     let newCurrentWeather;
-    switch (Settings?.Weather?.Provider) {
+    switch (Weather.provider(Settings.Weather, "CurrentProvider")) {
         case "WeatherKit":
         default:
             break;
@@ -419,9 +434,10 @@ async function InjectCurrentWeather(currentWeather, Settings, enviroments) {
             break;
         }
     }
-    if (newCurrentWeather?.metadata) {
-        newCurrentWeather.metadata = { ...currentWeather?.metadata, ...newCurrentWeather.metadata };
-        currentWeather = { ...currentWeather, ...newCurrentWeather };
+    if (newCurrentWeather?.metadata && newCurrentWeather.metadata.temporarilyUnavailable !== true && Weather.hasWeatherValue(newCurrentWeather)) {
+        const metadata = { ...currentWeather?.metadata, ...newCurrentWeather.metadata };
+        if (Settings.Weather?.Mode === "AppleFirst") metadata.temporarilyUnavailable = false;
+        currentWeather = { ...currentWeather, ...newCurrentWeather, metadata };
         currentWeather.metadata.providerLogo ||= providerNameToLogo(currentWeather.metadata.providerName);
         //Console.debug(`currentWeather: ${JSON.stringify(currentWeather, null, 2)}`);
     }
@@ -444,7 +460,7 @@ async function InjectForecastDaily(forecastDaily, Settings, enviroments) {
         return forecastDaily;
     }
     let newForecastDaily;
-    switch (Settings?.Weather?.Provider) {
+    switch (Weather.provider(Settings.Weather, "DailyProvider")) {
         case "WeatherKit":
         default:
             break;
@@ -460,7 +476,7 @@ async function InjectForecastDaily(forecastDaily, Settings, enviroments) {
             break;
         }
     }
-    const updated = Weather.mergeProduct(forecastDaily, newForecastDaily, "days");
+    const updated = Weather.mergeProduct(forecastDaily, newForecastDaily, "days", Settings.Weather?.Mode === "AppleFirst");
     if (updated !== forecastDaily) updated.metadata.providerLogo ||= providerNameToLogo(updated.metadata.providerName);
     Console.info("✅ InjectForecastDaily");
     return updated;
@@ -481,7 +497,7 @@ async function InjectForecastHourly(forecastHourly, Settings, enviroments) {
         return forecastHourly;
     }
     let newForecastHourly;
-    switch (Settings?.Weather?.Provider) {
+    switch (Weather.provider(Settings.Weather, "HourlyProvider")) {
         case "WeatherKit":
         default:
             break;
@@ -497,7 +513,7 @@ async function InjectForecastHourly(forecastHourly, Settings, enviroments) {
             break;
         }
     }
-    const updated = Weather.mergeProduct(forecastHourly, newForecastHourly, "hours");
+    const updated = Weather.mergeProduct(forecastHourly, newForecastHourly, "hours", Settings.Weather?.Mode === "AppleFirst");
     if (updated !== forecastHourly) updated.metadata.providerLogo ||= providerNameToLogo(updated.metadata.providerName);
     Console.info("✅ InjectForecastHourly");
     return updated;

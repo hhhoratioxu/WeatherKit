@@ -1,17 +1,20 @@
 export default {
     WeatherKit: {
-        Settings: {
-            // 只有插件会修改的产品允许被配置关闭；其余 Apple 数据集必须始终透传。
-            DataSets: ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"],
-            Weather: { Replace: ["CN"], Provider: "ColorfulClouds" },
-            WeatherAlerts: { Provider: "QWeatherWeb" },
-            NextHour: { Provider: "ColorfulClouds" },
-            AirQuality: {
-                Current: { Pollutants: { Provider: "ColorfulClouds", Units: { Replace: [], Mode: "Scale" } }, Index: { Replace: ["HJ6332012"], Provider: "Calculate", ForceCNPrimaryPollutants: true } },
-                Comparison: { ReplaceWhenCurrentChange: false, Yesterday: { PollutantsProvider: "QWeather", IndexProvider: "ColorfulCloudsUS" } },
-                Calculate: { Algorithm: "EU_EAQI", AllowOverRange: true },
-            },
-            API: { WAQI: { Token: null }, QWeather: { Token: "bdd98ec1d87747f3a2e8b1741a5af796", Host: "devapi.qweather.com" }, ColorfulClouds: { Token: "Y2FpeXVuX25vdGlmeQ==" } },
+        // getStorage merges nested settings in place. Allocate just the defaults for each request.
+        get Settings() {
+            return {
+                // 只有插件会修改的产品允许被配置关闭；其余 Apple 数据集必须始终透传。
+                DataSets: ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"],
+                Weather: { Replace: ["CN"], Provider: "ColorfulClouds", Mode: "Replace", CurrentProvider: "Inherit", HourlyProvider: "Inherit", DailyProvider: "Inherit" },
+                WeatherAlerts: { Provider: "QWeatherWeb" },
+                NextHour: { Provider: "ColorfulClouds" },
+                AirQuality: {
+                    Current: { Pollutants: { Provider: "ColorfulClouds", Units: { Replace: [], Mode: "Scale" } }, Index: { Replace: ["HJ6332012"], Provider: "Calculate", ForceCNPrimaryPollutants: true } },
+                    Comparison: { ReplaceWhenCurrentChange: false, Yesterday: { PollutantsProvider: "QWeather", IndexProvider: "ColorfulCloudsUS" } },
+                    Calculate: { Algorithm: "EU_EAQI", AllowOverRange: true },
+                },
+                API: { WAQI: { Token: null }, QWeather: { Token: "bdd98ec1d87747f3a2e8b1741a5af796", Host: "devapi.qweather.com" }, ColorfulClouds: { Token: "Y2FpeXVuX25vdGlmeQ==" } },
+            };
         },
         Configs: {
             Availability: {
@@ -33,7 +36,9 @@ export default {
         },
     },
     Default: {
-        Settings: { LogLevel: "WARN" },
+        get Settings() {
+            return { LogLevel: "WARN" };
+        },
         Configs: {
             Storefront: {
                 AE: "143481",

@@ -1,3 +1,5 @@
+type WeatherSource = "Inherit" | "WeatherKit" | "ColorfulClouds" | "QWeather";
+
 export interface Settings {
     DataSets?: {
         /**
@@ -32,6 +34,10 @@ export interface Settings {
         Value?: ("airQuality" | "currentWeather" | "forecastDaily" | "forecastHourly" | "forecastNextHour" | "news" | "weatherAlerts" | "weatherChange" | "trendComparison" | "locationInfo")[];
     };
     Weather?: {
+        Mode?: "Replace" | "AppleFirst" | "Apple";
+        CurrentProvider?: WeatherSource;
+        HourlyProvider?: WeatherSource;
+        DailyProvider?: WeatherSource;
         /**
          * [天气] 替换范围
          *

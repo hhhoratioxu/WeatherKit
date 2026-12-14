@@ -28,6 +28,38 @@
         "desc": "使用选定的数据源替换天气数据。"
     },
     {
+        "id": "@iRingo.WeatherKit.Settings.Weather.Mode",
+        "name": "[天气] 处理方式",
+        "type": "selects",
+        "val": "Replace",
+        "items": [{ "key": "Replace", "label": "按设置替换" }, { "key": "AppleFirst", "label": "Apple 优先，仅补缺" }, { "key": "Apple", "label": "Apple 原始数据" }],
+        "desc": "Replace 沿用原有设置。AppleFirst 保留可用的整项预报、实况、空气质量及原始预警。Apple 关闭脚本的数据改写。"
+    },
+    {
+        "id": "@iRingo.WeatherKit.Settings.Weather.CurrentProvider",
+        "name": "[实况] 数据源",
+        "type": "selects",
+        "val": "Inherit",
+        "items": [{ "key": "Inherit", "label": "跟随天气数据源" }, { "key": "WeatherKit", "label": "WeatherKit（不替换）" }, { "key": "ColorfulClouds", "label": "彩云天气" }, { "key": "QWeather", "label": "和风天气" }],
+        "desc": "Inherit 跟随天气数据源，WeatherKit 保留 Apple。ColorfulClouds 使用彩云天气，QWeather 使用和风天气。仍受数据集和地区设置限制。"
+    },
+    {
+        "id": "@iRingo.WeatherKit.Settings.Weather.HourlyProvider",
+        "name": "[小时预报] 数据源",
+        "type": "selects",
+        "val": "Inherit",
+        "items": [{ "key": "Inherit", "label": "跟随天气数据源" }, { "key": "WeatherKit", "label": "WeatherKit（不替换）" }, { "key": "ColorfulClouds", "label": "彩云天气" }, { "key": "QWeather", "label": "和风天气" }],
+        "desc": "Inherit 跟随天气数据源，WeatherKit 保留 Apple。ColorfulClouds 使用彩云天气，QWeather 使用和风天气。仍受数据集和地区设置限制。"
+    },
+    {
+        "id": "@iRingo.WeatherKit.Settings.Weather.DailyProvider",
+        "name": "[每日预报] 数据源",
+        "type": "selects",
+        "val": "Inherit",
+        "items": [{ "key": "Inherit", "label": "跟随天气数据源" }, { "key": "WeatherKit", "label": "WeatherKit（不替换）" }, { "key": "ColorfulClouds", "label": "彩云天气" }, { "key": "QWeather", "label": "和风天气" }],
+        "desc": "Inherit 跟随天气数据源，WeatherKit 保留 Apple。ColorfulClouds 使用彩云天气，QWeather 使用和风天气。仍受数据集和地区设置限制。"
+    },
+    {
         "id": "@iRingo.WeatherKit.Settings.WeatherAlerts.Provider",
         "name": "[天气预警] 数据源",
         "type": "selects",
@@ -145,7 +177,7 @@
         "name": "[调试] 日志等级",
         "type": "selects",
         "val": "WARN",
-        "items": [{ "key": "OFF", "label": "关闭" }, { "key": "ERROR", "label": "❌ 错误" }, { "key": "WARN", "label": "⚠️ 警告" }, { "key": "INFO", "label": "ℹ️ 信息" }, { "key": "DEBUG", "label": "🅱️ 调试" }, { "key": "ALL", "label": "全部" }],
+        "items": [{ "key": "OFF", "label": "关闭" }, { "key": "ERROR", "label": "❌ 错误" }, { "key": "WARN", "label": "! 警告" }, { "key": "INFO", "label": "i 信息" }, { "key": "DEBUG", "label": "🅱 调试" }, { "key": "ALL", "label": "全部" }],
         "desc": "选择脚本日志的输出等级，低于所选等级的日志将全部输出。"
     }
 ]

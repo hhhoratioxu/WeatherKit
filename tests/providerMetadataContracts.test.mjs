@@ -133,7 +133,8 @@ test("QWeather serializes provider updateTime as reportedTime in every forecast 
 
 test("QWeather generates target-version weather fields before WK3 encoding", async () => {
     const v2 = new QWeather(parameters, "token");
-    const v3 = new QWeather({ ...parameters, version: "v3" }, "token");
+    // URL parsing passes strings, but the binary schema requires numeric coordinates.
+    const v3 = new QWeather({ ...parameters, latitude: String(parameters.latitude), longitude: String(parameters.longitude), version: "v3" }, "token");
     const currentV2 = await v2.WeatherNow();
     const currentV3 = await v3.WeatherNow();
     assert.equal(currentV2.conditionCode, "RAIN");

@@ -22,6 +22,7 @@ export async function Request($request) {
      * @type {{Settings: import('./types').Settings}}
      */
     const { Settings, Caches } = setENV("iRingo", "WeatherKit", database);
+    if (Settings.Weather?.Mode === "Apple" || (Settings.Weather?.Mode === "AppleFirst" && url.pathname === "/api/v1/weatherAlerts")) return { $request, $response };
     // 方法判断
     switch ($request.method) {
         case "POST":

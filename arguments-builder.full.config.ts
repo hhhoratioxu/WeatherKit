@@ -110,8 +110,33 @@ const weatherProvider: Arg = {
     description: "使用选定的数据源替换天气数据。",
 };
 
-export const weather = [weatherProvider];
-export const weatherFull = [weatherReplace, weatherProvider];
+const weatherMode: Arg = {
+    key: "Weather.Mode",
+    name: "[天气] 处理方式",
+    type: "string",
+    defaultValue: "Replace",
+    options: [
+        { key: "Replace", label: "按设置替换" },
+        { key: "AppleFirst", label: "Apple 优先，仅补缺" },
+        { key: "Apple", label: "Apple 原始数据" },
+    ],
+    description: "Replace 沿用原有设置。AppleFirst 保留可用的整项预报、实况、空气质量及原始预警。Apple 关闭脚本的数据改写。",
+};
+
+function weatherSource(key: string, name: string): Arg {
+    return {
+        key,
+        name,
+        type: "string",
+        defaultValue: "Inherit",
+        options: [{ key: "Inherit", label: "跟随天气数据源" }, ...(weatherProvider.options ?? [])],
+        description: "Inherit 跟随天气数据源，WeatherKit 保留 Apple。ColorfulClouds 使用彩云天气，QWeather 使用和风天气。仍受数据集和地区设置限制。",
+    };
+}
+
+const weatherControls = [weatherMode, weatherSource("Weather.CurrentProvider", "[实况] 数据源"), weatherSource("Weather.HourlyProvider", "[小时预报] 数据源"), weatherSource("Weather.DailyProvider", "[每日预报] 数据源")];
+export const weather = [weatherProvider, ...weatherControls];
+export const weatherFull = [weatherReplace, ...weather];
 
 const weatherAlertsProvider: Arg = {
     key: "WeatherAlerts.Provider",
