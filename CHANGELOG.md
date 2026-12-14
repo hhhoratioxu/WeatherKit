@@ -1,3 +1,23 @@
+## v4.0.3-pre.2
+
+### 🆕 New Features
+  * none
+
+### 🛠️ Bug Fixes
+  * 修復 Apple 將分鐘降水標記為暫時不可用時，WeatherKit 會跳過補查的問題。當請求與設定都包含 `forecastNextHour` 時，依現有設定向彩雲天氣或和風天氣補查。Apple 正常提供的零降水預報仍會保留。
+  * 修復和風天氣的分鐘降水經緯度為字串時，WK3 FlatBuffer 無法寫入預報的問題。
+  * 補查失敗、分鐘資料為空或時間與降水強度無效時，保留 Apple 原始資料，避免將空值誤判為無雨。
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * WK2 FlatBuffer 未替換分鐘降水時保留原始資料，省去該欄位的重新編碼。
+  * 新增 13 項回歸測試，涵蓋 WK2 與 WK3 FlatBuffer、WK3 JSON、零降水、資料源選擇、地區限制及失敗回退。
+
 ## v4.0.3-pre.1
 
 ### 🆕 New Features
