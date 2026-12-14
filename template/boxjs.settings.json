@@ -167,6 +167,14 @@
         ],
         "desc": "使用内置算法，通过污染物数据本地计算空气指数。InstantCast源自于WAQI，美标版本使用了WAQI的臭氧标准。"
     },
+    {
+        "id": "@iRingo.WeatherKit.Settings.AirQuality.Regions",
+        "name": "[空气质量] 分地区标准",
+        "type": "text",
+        "val": "",
+        "desc": "留空沿用原设置。示例 CN:US|US:US|HK:Apple。地区用两位代码，标准支持 US、CN、EU、Apple 或内置算法名。缺少明确 country 或未列出时保留 Apple。Apple 优先模式保留有效指数。",
+        "placeholder": "CN:US|HK:Apple|JP:Apple"
+    },
     { "id": "@iRingo.WeatherKit.Settings.AirQuality.Calculate.AllowOverRange", "name": "[iRingo内置算法] 允许指数超标", "type": "boolean", "val": true, "desc": "允许美标和国标的指数超过500。超过500时，指示颜色的小圆点会消失。" },
     { "id": "@iRingo.WeatherKit.Settings.API.ColorfulClouds.Token", "name": "[API] 彩云天气令牌", "type": "text", "val": "", "desc": "彩云天气 API 令牌", "placeholder": "123456789123456789abcdefghijklmnopqrstuv" },
     { "id": "@iRingo.WeatherKit.Settings.API.QWeather.Host", "name": "[API] 和风天气主机", "type": "text", "val": "devapi.qweather.com", "desc": "和风天气 API 使用的主机名", "placeholder": "devapi.qweather.com" },

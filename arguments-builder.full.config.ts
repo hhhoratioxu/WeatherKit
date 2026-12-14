@@ -332,8 +332,17 @@ const calculateAllowOverRange: Arg = {
     description: "允许美标和国标的指数超过500。超过500时，指示颜色的小圆点会消失。",
 };
 
-export const calculate = [calculateAlgorithm];
-export const calculateFull = [calculateAlgorithm, calculateAllowOverRange];
+const regionalAQI: Arg = {
+    key: "AirQuality.Regions",
+    name: "[空气质量] 分地区标准",
+    type: "string",
+    defaultValue: "",
+    placeholder: "CN:US|HK:Apple|JP:Apple",
+    description: "留空沿用原设置。示例 CN:US|US:US|HK:Apple。地区用两位代码，标准支持 US、CN、EU、Apple 或内置算法名。缺少明确 country 或未列出时保留 Apple。Apple 优先模式保留有效指数。",
+};
+
+export const calculate = [calculateAlgorithm, regionalAQI];
+export const calculateFull = [calculateAlgorithm, regionalAQI, calculateAllowOverRange];
 
 export const api: Arg[] = [
     {

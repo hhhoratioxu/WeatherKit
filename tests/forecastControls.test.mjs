@@ -164,3 +164,57 @@ test("subsequent invocations inherit the actual legacy setting without retaining
     assert.equal(result.forecastHourly.hours[0].temperature, 16);
     assert.deepEqual(counts(calls), [0, 1, 1, 0, 0, 0]);
 });
+
+const air = { metadata, scale: "HJ6332012.2604", index: 40, categoryIndex: 1, primaryPollutant: "PM2_5", pollutants: [{ pollutantType: "PM2_5", amount: 17, units: "MICROGRAMS_PER_CUBIC_METER" }], previousDayComparison: "SAME" };
+const byRegion = Regions => ({ AirQuality: { Regions, Calculate: { Algorithm: "EU_EAQI" } } });
+for (const [name, codec] of formats) {
+    test(`${name} calculates explicitly selected regional indices, then restores the legacy algorithm`, async () => {
+        const settings = byRegion("cn:US|US:EU|HK:Apple");
+        const cn = await replay(codec, { settings, body: { airQuality: air } });
+        assert.equal(cn.result.airQuality.scale, "EPA_NowCast");
+        assert.equal(cn.result.airQuality.index, 66);
+        const us = await replay(codec, { settings, query: "country=us", body: { airQuality: { ...air, scale: "EPA_NowCast" } } });
+        assert.match(us.result.airQuality.scale, /^EU\.EAQI/);
+        const original = await replay(codec, { body: { airQuality: air } });
+        assert.match(original.result.airQuality.scale, /^EU\.EAQI/);
+        const zero = await replay(codec, { settings: byRegion("CN:WAQI_InstantCast_US"), body: { airQuality: { ...air, pollutants: [{ ...air.pollutants[0], amount: 0 }] } } });
+        assert.equal(zero.result.airQuality.index, 0);
+    });
+    test(`${name} leaves unlisted, ambiguous, malformed and Apple AQI rules untouched, including the locale fallback`, async t => {
+        const get = t.mock.method(globalThis.$httpClient, "get");
+        for (const [query, rules] of [
+            ["country=JP", "CN:US"],
+            ["country=HK", "HK:Apple"],
+            ["", "CN:US"],
+            ["country=CN&country=US", "CN:US"],
+            ["country=CN", "CN:US|cn:EU"],
+            ["country=CN", "CN:Typo"],
+            ["country=CN", "CN:constructor"],
+        ]) {
+            (await replay(codec, { locale: "zh-Hans-CN", query, settings: byRegion(rules), body: { airQuality: air } })).unchanged();
+        }
+        (await replay(codec, { weather: { Mode: "AppleFirst" }, settings: byRegion("CN:US"), body: { airQuality: air } })).unchanged();
+        assert.equal(get.mock.callCount(), 0);
+    });
+}
+test("unmatched AQI region leaves other requested datasets enabled", async t => {
+    mockSources(t);
+    const { result } = await replay(null, { settings: byRegion("US:US"), body: { ...apple, airQuality: air } });
+    assert.deepEqual(result.airQuality, air);
+    assert.equal(result.forecastHourly.hours[0].temperature, 16);
+});
+
+for (const [name, codec] of formats) {
+    test(`${name} AppleFirst restores unavailable AQ with fresh pollutants or preserves the full unavailable product`, async t => {
+        const input = { airQuality: { ...air, metadata: { ...metadata, temporarilyUnavailable: true }, pollutants: [] } };
+        const settings = byRegion("CN:US");
+        const options = { body: input, weather: { Mode: "AppleFirst" }, settings };
+        const fetch = t.mock.method(Caiyun.prototype, "CurrentAirQuality", async () => ({ ...air, metadata: source }));
+        const { result } = await replay(codec, options);
+        assert.equal(fetch.mock.callCount(), 1);
+        assert.equal(result.airQuality.metadata.temporarilyUnavailable, false);
+        assert.equal(result.airQuality.scale, "EPA_NowCast");
+        fetch.mock.mockImplementation(async () => ({ metadata: { temporarilyUnavailable: true } }));
+        (await replay(codec, options)).unchanged();
+    });
+}

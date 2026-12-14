@@ -91,6 +91,7 @@ export interface Settings {
         Provider?: "WeatherKit" | "ColorfulClouds" | "QWeather";
     };
     AirQuality?: {
+        Regions?: string;
         Current?: {
             /**
              * [空气质量 - 今日] 填补地区

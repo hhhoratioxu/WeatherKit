@@ -1,3 +1,20 @@
+## v4.0.3-pre.5
+
+### 🆕 New Features
+  * 新增 AirQuality.Regions，自行指定各地區的 AQI 標準。例如 CN:US 會對明確帶有中國大陸地區碼的請求使用 WAQI 美標。
+
+### 🛠️ Bug Fixes
+  * none
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * 留空沿用既有算法。啟用後，未列出、地區不明或規則無效時保留 Apple 空氣品質資料。新增地區規則、零值及設定優先順序的測試。
+
 ## v4.0.3-pre.4
 
 ### 🆕 New Features

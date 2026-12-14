@@ -14,6 +14,7 @@ import database from "../function/database.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import providerNameToLogo from "../function/providerNameToLogo.mjs";
+import regionalAQI from "../function/regionalAQI.mjs";
 import setENV from "../function/setENV.mjs";
 /***************** Processing *****************/
 export async function Response($request, $response) {
@@ -34,6 +35,8 @@ export async function Response($request, $response) {
     Console.logLevel = Settings.LogLevel;
     if (Settings.Weather?.Mode === "Apple") return $response;
     const appleFirst = Settings.Weather?.Mode === "AppleFirst";
+    const regionAlgorithm = regionalAQI(Settings.AirQuality?.Regions, url);
+    const enabled = dataSet => Settings.DataSets.includes(dataSet) && (dataSet !== "airQuality" || regionAlgorithm !== "Apple");
     // 创建空数据
     let body = {};
     // 格式判断
@@ -75,7 +78,7 @@ export async function Response($request, $response) {
             if (isWeatherKit3JSON) {
                 if ($response.status !== 200) break;
                 const parameters = parseWeatherKitURL(url);
-                const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
+                const dataSets = parameters.dataSets.filter(dataSet => enabled(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
                 if (dataSets.length === 0) break;
 
                 // WK3 JSON may arrive as bytes under binary-body-mode. Keep invalid or oversized responses intact.
@@ -119,7 +122,7 @@ export async function Response($request, $response) {
                         switch (dataSet) {
                             case "airQuality":
                                 // Backfill when physically missing, as in the binary path.
-                                await replaceWeather("airQuality", product => InjectAirQuality(product, Settings, Caches, enviroments), true);
+                                await replaceWeather("airQuality", product => InjectAirQuality(product, Settings, Caches, enviroments, regionAlgorithm), true);
                                 break;
                             case "currentWeather":
                                 await replaceWeather("currentWeather", product => InjectCurrentWeather(product, Settings, enviroments));
@@ -189,7 +192,7 @@ export async function Response($request, $response) {
                                 case url.pathname.startsWith("/api/v2/weather/"): {
                                     Console.info("🟦 WeatherKit.api.v2.weather");
                                     const parameters = parseWeatherKitURL(url);
-                                    const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet));
+                                    const dataSets = parameters.dataSets.filter(enabled);
                                     const rootNames = dataSets.map(dataSet => Configs.DataSets[dataSet] ?? dataSet);
                                     body = WeatherKit2.decode(ByteBuffer, rootNames);
                                     const providerParameters = { ...parameters, weatherKitLanguage: body.weatherAlerts?.metadata?.language };
@@ -229,7 +232,7 @@ export async function Response($request, $response) {
                                                     if (Settings?.LogLevel === "DEBUG" || Settings?.LogLevel === "ALL") {
                                                         matchEnum.airQuality();
                                                     }
-                                                    body.airQuality = await InjectAirQuality(body.airQuality, Settings, Caches, enviroments);
+                                                    await replaceWeather("airQuality", product => InjectAirQuality(product, Settings, Caches, enviroments, regionAlgorithm));
                                                     break;
                                                 }
                                                 case "currentWeather": {
@@ -293,7 +296,7 @@ export async function Response($request, $response) {
                                     Console.info("🟪 WeatherKit.api.v3.weather");
                                     const parameters = parseWeatherKitURL(url);
                                     // 仅解码选中的可注入产品，其余根产品保持原始 arena / Only selected injectable products are decoded; all other roots retain their original arenas.
-                                    const dataSets = parameters.dataSets.filter(dataSet => Settings.DataSets.includes(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
+                                    const dataSets = parameters.dataSets.filter(dataSet => enabled(dataSet) && ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"].includes(dataSet));
                                     if (dataSets.length === 0) break;
                                     const rootNames = dataSets.map(dataSet => Configs.DataSets[dataSet] ?? dataSet);
                                     const { json, failures } = WeatherKit3.decodeWithReport(ByteBuffer, rootNames);
@@ -351,7 +354,8 @@ export async function Response($request, $response) {
                                                     if (Settings?.LogLevel === "DEBUG" || Settings?.LogLevel === "ALL") {
                                                         matchEnum.airQuality();
                                                     }
-                                                    patch.airQuality = await InjectAirQuality(body.airQuality, Settings, Caches, enviroments);
+                                                    if (appleFirst || regionAlgorithm) await replaceWeather("airQuality", product => InjectAirQuality(product, Settings, Caches, enviroments, regionAlgorithm));
+                                                    else patch.airQuality = await InjectAirQuality(body.airQuality, Settings, Caches, enviroments);
                                                     break;
                                                 }
                                                 case "forecastNextHour": {
@@ -611,7 +615,15 @@ async function InjectWeatherAlerts(weatherAlerts, Settings, enviroments) {
  * @param {any} enviroments - 各数据源实例与定位信息
  * @returns {Promise<any>} 合并后的空气质量对象
  */
-async function InjectAirQuality(airQuality, Settings, Caches, enviroments) {
+async function InjectAirQuality(airQuality, Settings, Caches, enviroments, regionAlgorithm) {
+    // Unavailable Apple records can still carry a stale index or pollutants.
+    const fill = Settings.Weather?.Mode === "AppleFirst" || !!regionAlgorithm;
+    if (fill && airQuality?.metadata?.temporarilyUnavailable === true) airQuality = undefined;
+    if (regionAlgorithm) {
+        const aq = Settings.AirQuality;
+        const Current = { ...aq.Current, Index: { ...aq.Current.Index, Provider: "Calculate" } };
+        Settings = { ...Settings, AirQuality: { ...aq, Current, Calculate: { ...aq.Calculate, Algorithm: regionAlgorithm } } };
+    }
     // Step1. 修复污染物单位（Apple 原始产品入口，CO 误标场景按 PR #107 幂等处理）
     // Step 1. Fix pollutant units.
     airQuality = AirQuality.FixPollutantsUnits(airQuality, { appleProduct: true });
@@ -622,8 +634,11 @@ async function InjectAirQuality(airQuality, Settings, Caches, enviroments) {
     const needPollutants = isPollutantEmpty && !!(injectedPollutants?.metadata && !injectedPollutants.metadata.temporarilyUnavailable);
 
     // Step3. 根据污染物补齐情况与替换配置，决定是否注入 AQI 指数
-    const needInjectIndex = needPollutants || Settings?.AirQuality?.Current?.Index?.Replace?.some(scaleName => AirQuality.ScaleMatches(airQuality?.scale, scaleName));
+    const needInjectIndex = !!regionAlgorithm || needPollutants || Settings?.AirQuality?.Current?.Index?.Replace?.some(scaleName => AirQuality.ScaleMatches(airQuality?.scale, scaleName));
+    if (fill && (!injectedPollutants?.pollutants?.length || injectedPollutants.metadata?.temporarilyUnavailable)) return undefined;
     const injectedIndex = needInjectIndex ? await InjectIndex(injectedPollutants, Settings, enviroments) : injectedPollutants;
+
+    if (fill && (injectedIndex?.metadata?.temporarilyUnavailable || !Number.isFinite(injectedIndex?.index))) return undefined;
 
     // Step4. 计算昨日对比是否需要重算；若未知则注入昨日对比结果
     const weatherKitComparison = airQuality?.previousDayComparison ?? AirQuality.Config.CompareCategoryIndexes.UNKNOWN;

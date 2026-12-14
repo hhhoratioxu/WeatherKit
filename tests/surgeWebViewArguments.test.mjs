@@ -113,3 +113,28 @@ for (const suffix of ["", ".dev"]) {
         assert.deepEqual(requests, ["api.caiyunapp.com"]);
     });
 }
+
+for (const suffix of ["", ".dev"]) {
+    const bundle = new URL(`../dist/response${suffix}.bundle.js`, import.meta.url);
+    for (const loon of [false, true]) {
+        test(`${suffix || "release"} ${loon ? "Loon" : "Surge"} keeps region separators, Apple mode and storage priority`, replayOptions(bundle), async () => {
+            for (const [mode, storage, scale] of [
+                ["Replace", "Argument", "EPA_NowCast"],
+                ["Apple", "Argument", airQuality.scale],
+                ["AppleFirst", "Argument", airQuality.scale],
+                ["Replace", "PersistentStore", "UBA"],
+            ]) {
+                const params = { Storage: storage, DataSets: "airQuality", "Weather.Mode": mode, "AirQuality.Regions": "JP:Apple|CN:US|US:EU", LogLevel: "OFF" };
+                const argument = loon
+                    ? params
+                    : Object.entries(params)
+                          .map(([key, value]) => `${key}="${value}"`)
+                          .join("&");
+                const saved = JSON.stringify({ WeatherKit: { Settings: JSON.stringify({ AirQuality: { Regions: "CN:UBA" } }) } });
+                const { output, requests } = await replay(bundle, { loon, argument, storage: saved, request: { ...weatherRequest }, response: jsonResponse() });
+                assert.deepEqual(requests, []);
+                assert.equal(JSON.parse(output.body).airQuality.scale, scale);
+            }
+        });
+    }
+}
