@@ -35,7 +35,7 @@ export interface Settings {
     };
     Weather?: {
         Mode?: "Replace" | "AppleFirst" | "Apple";
-        Taiwan?: "Off" | "Local";
+        Taiwan?: "Off" | "Local" | "CWA";
         CurrentProvider?: WeatherSource;
         HourlyProvider?: WeatherSource;
         DailyProvider?: WeatherSource;

@@ -6,7 +6,7 @@ import WeatherAlerts from "../class/WeatherAlerts.mjs";
 import database from "../function/database.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import setENV from "../function/setENV.mjs";
-import { localTaiwan, taiwanRequest, inTaiwan } from "../function/taiwanWeather.mjs";
+import { taiwanLocation, safeTaiwanQuery, taiwanMode, taiwanRequest, inTaiwan } from "../function/taiwanWeather.mjs";
 /***************** Processing *****************/
 export async function Request($request) {
     // 构造回复数据
@@ -26,10 +26,10 @@ export async function Request($request) {
     if (Settings.Weather?.Mode === "Apple" || (Settings.Weather?.Mode === "AppleFirst" && url.pathname === "/api/v1/weatherAlerts")) return { $request, $response };
     if (url.hostname === "weatherkit.apple.com") {
         if (/^\/api\/(?:v[23]\/weather\/[a-zA-Z0-9-]+|v1\/availability)\/2[1-6](?:\.\d+)?\/1(?:1[89]|2[0-2])(?:\.\d+)?/.test(url.pathname)) {
-            if (localTaiwan(url, $request, Settings.Weather)) $request = taiwanRequest($request, url);
+            if (taiwanLocation(url, $request, Settings.Weather) && safeTaiwanQuery(url, $request)) $request = taiwanRequest($request, url);
             return { $request, $response };
         }
-        if (url.pathname === "/api/v1/weatherAlerts" && Settings.Weather?.Taiwan === "Local" && inTaiwan(parameters.latitude, parameters.longitude)) return { $request, $response };
+        if (url.pathname === "/api/v1/weatherAlerts" && taiwanMode(Settings.Weather) && inTaiwan(parameters.latitude, parameters.longitude)) return { $request, $response };
     }
     // 方法判断
     switch ($request.method) {

@@ -2,9 +2,10 @@ import { Lodash as _, $app, Console, done } from "@nsnanocat/util";
 import { Request } from "./process/Request.mjs";
 
 /***************** Processing *****************/
+let outgoingRequest = $request;
 let $response;
 !(async () => {
-    ({ $request, $response } = await Request($request));
+    ({ $request: outgoingRequest, $response } = await Request($request));
 })()
     .catch(e => Console.error(e))
     .finally(() => {
@@ -28,7 +29,7 @@ let $response;
                 break;
             case "undefined": // 无构造回复数据，发送修改的请求数据
                 //Console.debug("finally", `$request: ${JSON.stringify($request, null, 2)}`);
-                done($request);
+                done(outgoingRequest);
                 break;
             default:
                 Console.error(`不合法的 $response 类型: ${typeof $response}`);

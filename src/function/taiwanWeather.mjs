@@ -21,17 +21,29 @@ export function inTaiwan(latitude, longitude) {
     return false;
 }
 
-export function localTaiwan(url, request, settings) {
-    if (settings?.Taiwan !== "Local" || settings.Mode === "Apple" || !["Surge", "Egern"].includes($app)) return false;
-    if (request.method !== "GET" || url.hostname !== "weatherkit.apple.com" || url.protocol !== "https:" || url.port || url.username || url.password) return false;
-    const pair = /^\/api\/(?:v[23]\/weather\/[a-zA-Z0-9-]+|v1\/availability)\/(2[1-6](?:\.\d+)?)\/(11[89](?:\.\d+)?|12[0-2](?:\.\d+)?)$/.exec(url.pathname);
-    if (!pair || !inTaiwan(Number(pair[1]), Number(pair[2]))) return false;
+export function taiwanMode(settings) {
+    if (!["Surge", "Egern"].includes($app) || settings?.Mode === "Apple") return;
+    const choice = String(settings?.Taiwan ?? "")
+        .trim()
+        .toLowerCase();
+    if (choice === "cwa" || choice === "local") return choice;
+}
+
+// An unsafe query cannot be rewritten, but still must not fall through to CN providers.
+export function taiwanLocation(url, request, settings) {
+    if (!taiwanMode(settings) || url.hostname !== "weatherkit.apple.com" || url.protocol !== "https:" || url.port || url.username || url.password) return false;
+    const pair = /^\/api\/(?:v[23]\/weather\/[a-zA-Z0-9_-]+|v1\/availability)\/(2[1-6](?:\.\d+)?)\/(11[89](?:\.\d+)?|12[0-2](?:\.\d+)?)\/?$/.exec(url.pathname);
+    return !!pair && inTaiwan(Number(pair[1]), Number(pair[2]));
+}
+
+export function safeTaiwanQuery(url, request) {
+    if (request.method?.toUpperCase() !== "GET" || url.pathname.endsWith("/") || url.pathname.includes("_")) return false;
     const countries = url.searchParams.getAll("country");
     const zones = url.searchParams.getAll("timezone");
     if (countries.length > 1 || zones.length > 1) return false;
     if (countries.length && !/^(CN|TW)$/i.test(countries[0])) return false;
     if (zones.length && !["Asia/Shanghai", "Asia/Taipei"].includes(zones[0])) return false;
-    return !url.searchParams.has("signature");
+    return !url.searchParams.has("signature") && url.searchParams.getAll("dataSets").length <= 1;
 }
 
 // Keep the exact wire representation of other query parameters (including dataSets and clientMetadata).

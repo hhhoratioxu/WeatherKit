@@ -14,6 +14,10 @@ export default function setENV(name, platforms, database) {
     const { Settings, Caches, Configs } = getStorage(name, platforms, database);
     /***************** Settings *****************/
     Console.info(`typeof Settings: ${typeof Settings}`, `Settings: ${JSON.stringify(Settings, null, 2)}`);
+    if (typeof Settings.NextHour?.Commute === "string") {
+        const choice = Settings.NextHour.Commute.trim().toLowerCase();
+        if (choice === "all" || choice === "heavy") Settings.NextHour.Commute = choice === "all" ? "All" : "Heavy";
+    }
     string2array("DataSets");
     string2array("Weather.Replace");
     string2array("AirQuality.Current.Index.Replace");

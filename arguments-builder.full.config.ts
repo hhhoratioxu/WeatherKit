@@ -136,14 +136,15 @@ function weatherSource(key: string, name: string): Arg {
 
 const taiwanWeather: Arg = {
     key: "Weather.Taiwan",
-    name: "[台湾] 地区与时区",
+    name: "[台湾] 地区与天气来源",
     type: "string",
     defaultValue: "Local",
     options: [
-        { key: "Local", label: "按查询地点使用台湾天气" },
+        { key: "Local", label: "台湾地区 Apple 天气" },
+        { key: "CWA", label: "台湾中央气象署优先" },
         { key: "Off", label: "沿用原设置" },
     ],
-    description: "Local 对识别出的台湾地点使用 TW、Asia/Taipei 和 Apple 返回的当地天气。仅更正响应中已有的地名，不修改系统收藏。Apple 原样模式优先。",
+    description: "Local 保留 Apple 当地天气。CWA 在 Replace 模式下优先使用中央气象署实况与预报，失败保留 Apple。Off 沿用其他地区规则。不改系统收藏。",
     exclude: ["loon", "boxjs"],
 };
 

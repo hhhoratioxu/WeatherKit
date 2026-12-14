@@ -16,13 +16,13 @@ const airQuality = {
     pollutants: [{ pollutantType: "PM2_5", amount: 17, units: "MICROGRAMS_PER_CUBIC_METER" }],
 };
 
-function replay(bundle, { argument, storage, request, response, loon = false }) {
+function replay(bundle, { argument, storage, request, response, loon = false, lexicalOnly = false }) {
     const requests = [];
     const source = readFileSync(bundle, "utf8");
     // Surge iOS WebView captures the incoming argument in a local binding.
     // Its global property starts with the same value but can be replaced independently.
     return new Promise(resolve => {
-        runInNewContext(loon ? source : `(($argument) => {\n${source}\n})(globalThis.$argument);`, {
+        runInNewContext(loon ? source : `(($argument) => {\n${source}\n})(incoming);`, {
             URL,
             TextDecoder,
             TextEncoder,
@@ -31,7 +31,8 @@ function replay(bundle, { argument, storage, request, response, loon = false }) 
             console: { log() {} },
             ...(loon ? { $loon: {} } : { $environment: { "surge-version": "test" } }),
             $script: { startTime: 1796990400 },
-            $argument: argument,
+            incoming: argument,
+            ...(lexicalOnly ? {} : { $argument: argument }),
             $request: request,
             $response: response,
             $persistentStore: { read: () => storage, write: () => assert.fail("unexpected fixture storage write") },
@@ -78,6 +79,19 @@ for (const suffix of ["", ".dev"]) {
             assert.equal(JSON.parse(output.body).airQuality.scale, scale);
         });
     }
+
+    test(`${label}: Surge WebView reads Taiwan settings from a lexical-only binding`, replayOptions(requestBundle), async () => {
+        for (const choice of ["CWA", "Off"]) {
+            const { output, requests } = await replay(requestBundle, {
+                argument: `Storage="Argument"&Weather.Mode="Replace"&Weather.Taiwan="${choice}"&LogLevel="OFF"`,
+                lexicalOnly: true,
+                request: { method: "GET", headers: {}, url: "https://weatherkit.apple.com/api/v3/weather/en-GB/25.04/121.56?country=CN&timezone=Asia/Shanghai&dataSets=currentWeather" },
+                storage: null,
+            });
+            assert.deepEqual(requests, []);
+            assert.equal(new URL(output.url).searchParams.get("country"), choice === "CWA" ? "TW" : "CN");
+        }
+    });
 
     test(`${label}: Surge WebView applies the selected AQ algorithm to WK3 FlatBuffer`, replayOptions(responseBundle), async () => {
         const { output, requests } = await replay(responseBundle, {

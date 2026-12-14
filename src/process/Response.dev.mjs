@@ -13,7 +13,7 @@ import WeatherKit3 from "../class/WeatherKit3.mjs";
 import { notifyCommute } from "../function/commuteRain.mjs";
 import database from "../function/database.mjs";
 import { localTaiwanResponse, withoutValidators } from "../function/localTaiwanResponse.mjs";
-import { localTaiwan } from "../function/taiwanWeather.mjs";
+import { taiwanLocation, safeTaiwanQuery } from "../function/taiwanWeather.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import providerNameToLogo from "../function/providerNameToLogo.mjs";
@@ -37,8 +37,8 @@ export async function Response($request, $response) {
     const { Settings, Caches, Configs } = setENV("iRingo", "WeatherKit", database);
     Console.logLevel = Settings.LogLevel;
     if (Settings.Weather?.Mode === "Apple") return $response;
-    if (localTaiwan(url, $request, Settings.Weather)) {
-        if (url.pathname.startsWith("/api/v1/availability/")) return $response;
+    if (taiwanLocation(url, $request, Settings.Weather)) {
+        if (url.pathname.startsWith("/api/v1/availability/") || !safeTaiwanQuery(url, $request)) return $response;
         return localTaiwanResponse($response, parseWeatherKitURL(url), FORMAT, Settings);
     }
     const appleFirst = Settings.Weather?.Mode === "AppleFirst";

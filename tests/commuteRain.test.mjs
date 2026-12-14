@@ -188,6 +188,10 @@ for (const [kind, codec] of [
         assert.equal(calls, 0);
         assert.equal(store.size, 0);
     });
+    test(kind + " accepts the ALL spelling from a Surge text argument", async () => {
+        await run({ mode: "ALL" });
+        assert.equal(notices.length, 1);
+    });
     test(`${kind} notify once on unchanged native data in both release and dev`, async () => {
         await run({ weather: "AppleFirst" });
         await run({ handler: dev });

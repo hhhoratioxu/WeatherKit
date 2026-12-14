@@ -1,3 +1,21 @@
+## v4.0.3-pre.7
+
+### 🆕 New Features
+  * Surge 新增 `Weather.Taiwan=CWA`。在 `Replace` 模式下優先合入中央氣象署的鄉鎮實況、相符時段的預報與每日高低溫。未能取得有效資料時，對應欄位保留 Apple。原本的 `Local` 預設值不變。
+
+### 🛠️ Bug Fixes
+  * 已辨識的台灣地點遇到重複地區參數、簽名或不支援的時區時，保留原始回應，避免誤用其他地區的替換來源。
+  * 相容 WebView 的唯讀請求與回應變數，以及僅在區域變數提供的模組參數。通勤提醒的 `All` 和 `Heavy` 接受不同大小寫。
+
+### 🔣 Dependencies
+  * 引入 [taiwan-atlas 2021.9.20](https://github.com/dkaoster/taiwan-atlas) 的簡化鄉鎮邊界資料（MIT），本機比對中央氣象署鄉鎮代碼。未新增執行套件。
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * 僅在合入有效欄位時註明中央氣象署及 Apple Weather。空氣品質、分鐘降水與預警保留 Apple。天氣模組不修改系統搜尋或已儲存的城市名稱。
+
 ## v4.0.3-pre.6
 
 ### 🆕 New Features

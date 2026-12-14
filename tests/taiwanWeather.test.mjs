@@ -181,3 +181,30 @@ test("oversized TW FlatBuffer with a valid location stays byte-identical", async
     assert.equal(out, input);
     assert.equal(out.headers.ETag, "untouched");
 });
+test("Taiwan never enters mainland provider fallback if routing cannot rewrite the query", async () => {
+    for (const [path, q] of [
+        [core, query + "&signature=test"],
+        [core, query + "&country=CN"],
+        [core, query.replace("Asia/Shanghai", "GMT%2B8")],
+        [core.replace("en-GB", "en_GB"), query],
+        [core + "/", query],
+    ]) {
+        const req = request(path, q);
+        const input = { status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentWeather: { metadata, temperature: 18 } }) };
+        for (const handle of [Response, responseDev]) {
+            const out = await handle(req, input);
+            assert.equal(out.body, input.body);
+            assert.equal(calls, 0);
+        }
+    }
+});
+test("CWA also routes Taiwan weather and availability, preserves Accept and supports iOS argument case", async () => {
+    for (const Taiwan of ["CWA", "cwa", "LOCAL", " local "]) {
+        $argument.Weather.Taiwan = Taiwan;
+        for (const path of [core, "v1/availability/25.04/121.56"]) {
+            const r = await Request(request(path, "country=CN"));
+            assert.equal(new URL(r.$request.url).searchParams.get("country"), "TW");
+            assert.equal(r.$request.headers.Accept, original.Accept);
+        }
+    }
+});
