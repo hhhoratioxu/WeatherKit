@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const source = readFileSync(new URL("../experimental/taiwan-places/TaiwanPlaces.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/TaiwanPlaces.js", import.meta.url), "utf8");
 const v = n => {
     const a = [];
     while (n >= 128) {
@@ -27,15 +27,17 @@ function place({ lat = 25.04, title = "Taibei", country = "CN", region = "Taiwan
     const component = (id, ...fields) => msg(4, msg(8, msg(id, ...fields)));
     return Buffer.concat([component(1, msg(10, msg(3, title))), component(2, msg(1, dbl(1, lat), dbl(2, 121.56)), msg(4, msg(1, zone))), component(5, msg(1, msg(3, msg(11, suffix), msg(15, msg(2, country), msg(3, region))))), hidden]);
 }
-function harness() {
+const defaults = 'Storage="Argument"&Weather.Mode="Replace"&Weather.Taiwan="Local"';
+function harness(options = defaults, script = source) {
     let data = "",
         time = 1000;
     const request = { method: "POST", url: "https://dispatcher.is.autonavi.com/dispatcher?fixture", id: "one" };
     const execute = (req, res) => {
         const results = [];
         runInNewContext(
-            source,
+            script,
             {
+                $argument: options,
                 $request: req,
                 $response: res,
                 $done: v => results.push(v),
@@ -71,7 +73,7 @@ function harness() {
     };
 }
 const unchanged = r => assert.deepEqual(Object.keys(r), []);
-test("Taipei experiment pairs one Weather request and preserves unknown fields, alternate cities and binary lengths", () => {
+test("Taipei weather label pairs one Weather request and preserves unknown fields, alternate cities and binary lengths", () => {
     const h = harness();
     unchanged(h.start());
     assert.deepEqual(JSON.parse(h.stored()), [["one", 1000]]);
@@ -82,7 +84,7 @@ test("Taipei experiment pairs one Weather request and preserves unknown fields, 
     unchanged(h.end());
     assert.equal(h.stored(), "[]");
 });
-test("Taipei experiment ignores unrelated domains, non-Weather requests, mismatched IDs and bad storage", () => {
+test("Taipei weather label ignores unrelated domains, non-Weather requests, mismatched IDs and bad storage", () => {
     for (const opts of [{ id: "" }, { url: "https://dispatcher.is.autonavi.com/other" }, { method: "GET" }, { body: msg(3, "com.apple.Maps") }, { body: msg(3, "com.apple.weather.extra") }, { body: Buffer.alloc(65537) }]) {
         const h = harness();
         unchanged(h.start(opts));
@@ -99,7 +101,7 @@ test("Taipei experiment ignores unrelated domains, non-Weather requests, mismatc
     unchanged(h.start());
     unchanged(h.end());
 });
-test("Taipei experiment leaves alternate city records, signed responses and unsupported envelopes alone", () => {
+test("Taipei weather label leaves alternate city records, signed responses and unsupported envelopes alone", () => {
     const input = place();
     for (const value of [place({ lat: 24 }), place({ title: "Other" }), place({ country: "US" }), place({ region: "Other" }), input.subarray(0, input.length - 2), Buffer.alloc(262145), Buffer.concat([Buffer.from([31, 139, 8]), input]), Buffer.alloc(512, 255)]) {
         const h = harness();
@@ -201,4 +203,56 @@ test("misframed, compressed, unrelated or ambiguous response records pass throug
         h.start();
         unchanged(h.end(body));
     }
+});
+
+test("Taipei hooks honor the module's Apple, Off and external storage choices and ignore unresolved arguments", () => {
+    for (const value of ["", null, defaults.replace("Replace", "Apple"), defaults.replace("Local", "Off"), defaults.replace("Argument", "database"), defaults.replace("Argument", "PersistentStore"), defaults.replace("Local", "{{{Weather.Taiwan}}}")]) {
+        const h = harness(value);
+        unchanged(h.start());
+        assert.equal(h.stored(), "");
+        unchanged(h.end());
+    }
+    for (const value of [defaults.replace("Local", "CWA"), "Storage=Argument&Weather.Mode=AppleFirst&Weather.Taiwan=Local"]) {
+        const h = harness(value);
+        unchanged(h.start());
+        assert.deepEqual(Buffer.from(h.end().body), place({ suffix: "Taiwan" }));
+    }
+});
+test("an unrelated caller reusing the pending Weather ID invalidates the pair", () => {
+    const h = harness();
+    unchanged(h.start());
+    unchanged(h.start({ body: msg(1, "com.apple.Maps") }));
+    unchanged(h.end());
+});
+const moduleURL = new URL("../dist/iRingo.WeatherKit.sgmodule", import.meta.url);
+test("the Surge release uses two narrow dispatcher hooks, a pinned asset and only three non-secret options", { skip: !existsSync(moduleURL) }, () => {
+    const mod = readFileSync(moduleURL, "utf8");
+    const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+    const script = readFileSync(new URL("../dist/TaiwanPlaces.js", import.meta.url), "utf8");
+    const lines = mod.split(/\r?\n/);
+    assert.deepEqual(
+        lines.filter(line => line.startsWith("hostname = ")),
+        ["hostname = %APPEND% weatherkit.apple.com, dispatcher.is.autonavi.com"],
+    );
+    const rules = lines.filter(line => line.includes("TaiwanPlaces.js") || line.includes("dispatcher\\.is\\."));
+    assert.equal(rules.length, 2);
+    const args = [];
+    for (const [i, rule] of rules.entries()) {
+        assert.ok(rule.includes("type=http-" + (i === 0 ? "request" : "response") + ","));
+        assert.ok(rule.includes("requires-body=1, binary-body-mode=1, max-size=" + (i === 0 ? 65536 : 262144) + ", engine=webview"));
+        assert.ok(rule.includes("/releases/download/v" + version + "/TaiwanPlaces.js,"));
+        const match = new RegExp(rule.match(/pattern=([^,]+)/)[1]);
+        const url = "https://dispatcher.is.autonavi.com/dispatcher";
+        assert.ok(match.test(url) && match.test(url + "?x=1"));
+        for (const other of [url + "/extra", url.replace(".com/", ".com.invalid/"), url.replace("https:", "http:"), "https://weatherkit.apple.com/dispatcher"]) assert.ok(!match.test(other));
+        const options = rule.split("argument=")[1];
+        const values = { Storage: "Argument", "Weather.Mode": "Replace", "Weather.Taiwan": "Local" };
+        args.push(options.replace(/\{\{\{([\w.]+)\}\}\}/g, (_, key) => values[key]));
+    }
+    assert.deepEqual(args, [defaults, defaults]);
+    const h = harness(args[0], script);
+    unchanged(h.start());
+    assert.deepEqual(Buffer.from(h.end().body), place({ suffix: "Taiwan" }));
+    unchanged(h.start({ body: msg(1, "com.apple.Maps") }));
+    unchanged(h.end());
 });

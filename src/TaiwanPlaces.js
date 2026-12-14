@@ -1,6 +1,13 @@
-// Local Surge experiment. Only an observed Taipei city PDPlace may be changed.
+// Dedicated Surge request and response hooks. Only an observed Taipei city PDPlace may be changed.
 // Unknown framing, unrelated geod calls and cached Weather cities stay untouched.
 (() => {
+    // Keep API credentials out of this shared-host script. If the three module
+    // options are unavailable or configuration comes from elsewhere, pass through.
+    const options = typeof $argument === "string" ? $argument : "";
+    if (!/^Storage="?Argument"?&Weather\.Mode="?(?:Replace|AppleFirst)"?&Weather\.Taiwan="?(?:Local|CWA)"?$/i.test(options)) {
+        $done({});
+        return;
+    }
     const key = "WeatherKit.TaipeiPlace.pending.v1";
     const encode = s => new TextEncoder().encode(s);
     const bytes = body => (body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null);
@@ -175,7 +182,8 @@
         const req = $request;
         if (!/^https:\/\/dispatcher\.is\.autonavi\.com\/dispatcher(?:\?|$)/.test(req.url) || req.method !== "POST" || typeof req.id !== "string" || !req.id || req.id.length > 128) return;
         if (typeof $response === "undefined") {
-            if (weatherCaller(bytes(req.body))) pair(req.id, true);
+            // Invalidate an old pairing if a non-Weather request reuses the ID.
+            pair(req.id, weatherCaller(bytes(req.body)));
             return;
         }
         if (!pair(req.id, false) || $response.status !== 200) return;

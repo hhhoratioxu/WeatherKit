@@ -48,4 +48,8 @@ export default [
             terser(),
         ],
     },
+    {
+        input: "./src/TaiwanPlaces.js",
+        output: { file: "./dist/TaiwanPlaces.js", format: "es" },
+    },
 ];

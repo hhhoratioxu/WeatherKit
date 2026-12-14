@@ -1,3 +1,21 @@
+## v4.0.3-pre.8
+
+### 🆕 New Features
+  * none
+
+### 🛠️ Bug Fixes
+  * Surge 在辨識並配對「天氣」的台北地點請求後，只將英文地址中完全相符的 `Taiwan China` 縮短為 `Taiwan`。保留 `Taibei` 或 `Taipei` 的原拼寫、中文地名、座標、地區碼、時區與天氣來源。
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * **Surge 解密範圍擴大。** 固定 PRE 模組新增 `dispatcher.is.autonavi.com`。地圖等 App 連到該網域的 HTTPS 流量也會經過解密。關閉文字修正不會移除網域。若不希望解密此網域，請勿啟用此版 PRE 模組。
+
+### 🔄 Other Changes
+  * 原訂閱已包含地點腳本，無需另裝。使用 `Storage=Argument`、`Weather.Taiwan=Local` 或 `CWA`，且 `Weather.Mode=Replace` 或 `AppleFirst` 時才處理。原有參數與預設值不變。
+  * 只配對指定路徑的 POST 請求。地圖樣本、無法配對、格式不明或超限的回應保持原樣。已儲存的地名可能仍來自系統快取，未驗證新版在實機「天氣」頁尾的顯示。
+
 ## v4.0.3-pre.7
 
 ### 🆕 New Features

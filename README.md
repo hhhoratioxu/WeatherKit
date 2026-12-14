@@ -1,6 +1,6 @@
 #  iRingo: 🌤 WeatherKit
 
-本分支基于 WeatherKit v4.0.3-pre.6，保留 WK2、WK3 FlatBuffer 和 WK3 JSON 处理路径。天气产品只处理请求与用户启用的数据集的交集。台湾地区选项单独处理请求地区和已有的地名字段。保留原始 Accept。
+本分支基于 WeatherKit v4.0.3-pre.7，保留 WK2、WK3 FlatBuffer 和 WK3 JSON 处理路径。天气产品只处理请求与用户启用的数据集的交集。台湾地区选项单独处理请求地区和已有的地名字段。保留原始 Accept。
 
 ## 天气数据源
 
@@ -39,7 +39,11 @@ Surge 用户原有设置保持不变。想优先使用[台湾中央气象署乡�
 
 `Local` 与 `CWA` 在本机根据查询坐标识别台湾地点。可安全处理的天气及可用性请求使用 `country=TW`，天气时区使用 `Asia/Taipei`。保留语言、坐标、原始 Accept 和请求数据集。地区参数冲突、签名等情况直接保留原请求及响应。离线海岸判断使用 Natural Earth，乡镇匹配使用 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) 的简化边界与气象署的 368 个乡镇市区编号。海岸、离岛和行政区交界可能漏判或匹配到邻区。
 
-地名只调整天气请求中已有的 `locationInfo` 字段。系统搜索、地图、已保存的城市标题和 Apple 自带的来源页面由其他服务管理。天气请求没有携带该字段时，城市标题仍可能显示 `Taibei`。
+### 台北天气页脚（Surge PRE）
+
+**从 pre.8 起，PRE 模块额外解密 `dispatcher.is.autonavi.com`。** 地图也使用这个域名。解密适用于整个域名，脚本只改符合条件的天气地点响应。关闭文字修正不会取消解密。不希望解密该域名时请勿启用此版 PRE 模块。
+
+在 `Storage=Argument`、`Weather.Taiwan=Local` 或 `CWA` 且 `Weather.Mode=Replace` 或 `AppleFirst` 时，脚本会在配对成功的台北天气地点记录中把完整地址字段 `Taiwan China` 改为 `Taiwan`。原来是 `Taibei, Taiwan China` 的地址会保留 `Taibei`。已有的天气请求 `locationInfo` 处理逻辑保持不变。不写入系统收藏，不清缓存。若天气 App 直接使用已保存的地名，页脚可能仍显示旧地址。[处理范围与离线验证](docs/taipei-weather-label.md)
 
 ## 通勤降雨提醒（只支持 Surge）
 

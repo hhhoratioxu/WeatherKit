@@ -1,8 +1,10 @@
-# 台北天气页脚实验
+# 台北天气页脚修正
 
-这份本地 Surge 脚本只把台北地点记录里完整匹配的英文地址字段 `Taiwan China` 改为 `Taiwan`。例如，原来的 `Weather for Taibei, Taiwan China` 预期显示为 `Weather for Taibei, Taiwan`。城市拼写、中文地名、地区码、时区、坐标和天气来源都保留原值。已经显示为 `Taipei` 的城市也保留原拼写。
+Surge PRE 中的 [TaiwanPlaces.js](../src/TaiwanPlaces.js)只把台北地点记录里完整匹配的英文地址字段 `Taiwan China` 改为 `Taiwan`。例如，原来的 `Weather for Taibei, Taiwan China` 预期显示为 `Weather for Taibei, Taiwan`。城市拼写、中文地名、地区码、时区、坐标和天气来源都保留原值。已经显示为 `Taipei` 的城市也保留原拼写。
 
-此实验独立于 WeatherKit 的构建和固定 PRE 订阅。模块没有添加 HTTPS 解密域名，也不会主动访问网络或清理系统缓存。只在现有环境能读取地点响应时有机会生效，已保存的城市可能继续使用缓存。
+从 v4.0.3-pre.8 起，固定 PRE 模块包含这两个脚本入口。无需另装实验模块。Surge 会解密整个 `dispatcher.is.autonavi.com` 域名，地图等应用的流量也可能受影响。脚本不主动访问网络或清理系统缓存。
+
+仅把 `Storage`、`Weather.Mode` 和 `Weather.Taiwan` 传给地点脚本。仅在配置来源为 Argument、天气模式为 Replace 或 AppleFirst、台湾选项为 Local 或 CWA 时执行。文字修正停用后域名仍在模块的解密列表中。
 
 ## 处理范围
 
