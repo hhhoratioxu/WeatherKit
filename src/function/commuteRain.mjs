@@ -76,6 +76,32 @@ function grid({ latitude, longitude }) {
     return Math.imul(cell, 2654435761) >>> 0;
 }
 
+// Request coordinates describe the forecast, not the device. Group nearby stops in the same commute area.
+export function commuteZone(selection, parameters) {
+    const id = grid(parameters);
+    if (id == null) return;
+    if (selection === "All") return { area: id, label: "" };
+    const shanghai = selection === "Shanghai" || selection === "上海";
+    if (!shanghai && (typeof selection !== "string" || !/^-?\d{1,2}(?:\.\d+)?:-?\d{1,3}(?:\.\d+)?:\d{1,3}$/.test(selection.trim()))) return;
+    const [lat, lon, radius] = shanghai ? [31.23, 121.47, 35] : selection.trim().split(":").map(Number);
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || radius < 1 || radius > 100) return;
+    const rad = Math.PI / 180;
+    const a = Math.sin(((parameters.latitude - lat) * rad) / 2) ** 2 + Math.cos(lat * rad) * Math.cos(parameters.latitude * rad) * Math.sin(((parameters.longitude - lon) * rad) / 2) ** 2;
+    if (a > Math.sin(radius / (2 * 6371)) ** 2) return;
+    return { area: grid({ latitude: lat, longitude: lon }), label: shanghai ? "上海附近" : "通勤范围" };
+}
+
+function recentEvents(raw, now) {
+    if (!raw || typeof raw !== "string" || raw.length > 4096) return [];
+    try {
+        const records = JSON.parse(raw);
+        if (!Array.isArray(records)) return [];
+        return records.filter(r => Number.isInteger(r?.area) && Number.isFinite(r.start) && Number.isFinite(r.through) && r.start < r.through && r.through + 180 > now && r.through <= now + coverage + 60 && ["heavy", "start", "end"].includes(r.kind)).slice(-16);
+    } catch {
+        return [];
+    }
+}
+
 // Called only after a response is ready. The experiment must never affect the weather response.
 export function notifyCommute(settings, parameters, dataSets, readForecast) {
     try {
@@ -83,23 +109,27 @@ export function notifyCommute(settings, parameters, dataSets, readForecast) {
         if (typeof $notification?.post !== "function" || typeof $persistentStore?.write !== "function") return;
         const now = Date.now() / 1000;
         if (!inCommuteWindow(settings.CommuteHours, new Date(now * 1000))) return;
-        const area = grid(parameters);
-        if (area == null) return;
+        const zone = commuteZone(settings.CommuteArea, parameters);
+        if (!zone) return;
+        const { area, label } = zone;
         const forecast = readForecast();
         const event = rainEvent(forecast, now, settings.Commute);
         if (!event) return;
         const { start, through, kind, at } = event;
-        const raw = $persistentStore.read(key);
-        const records = raw && raw.length < 4096 ? JSON.parse(raw) : [];
-        const recent = records.filter(r => r?.through + 180 > now && r.through <= now + coverage + 60);
+        const recent = recentEvents($persistentStore.read(key), now);
         if (recent.some(r => r.area === area && r.start < through + 180 && start < r.through + 180 && (r.kind === kind || (r.kind === "heavy" && kind === "start")))) return;
-        recent.push({ area, start, through, kind });
-        if (!$persistentStore.write(JSON.stringify(recent.slice(-16)), key)) return;
+        const reserved = JSON.stringify([...recent.slice(-15), { area, start, through, kind }]);
+        if (!$persistentStore.write(reserved, key)) return;
         const minutes = Math.max(0, Math.ceil((at - now) / 60));
         const title = { start: "预计开始下雨", end: "预计降雨结束", heavy: "预计有强降雨" }[kind];
         const source = forecast.metadata.providerName;
         const subtitle = ["Apple", "Apple Weather", "彩云天气", "和风天气"].includes(source) ? source : "分钟降水预报";
-        $notification.post("WeatherKit · 通勤降雨", subtitle, minutes ? `约 ${minutes} 分钟后${title}。` : "当前预报有强降雨。");
+        try {
+            $notification.post("WeatherKit · 通勤降雨", label ? `${label} · ${subtitle}` : subtitle, minutes ? `约 ${minutes} 分钟后${title}。` : "当前预报有强降雨。");
+        } catch {
+            // Do not suppress a retry when the host rejected the post. Leave any newer reservation intact.
+            if ($persistentStore.read(key) === reserved) $persistentStore.write(JSON.stringify(recent), key);
+        }
     } catch {
         // A malformed slot, unavailable store or notification error must not interrupt $done.
     }

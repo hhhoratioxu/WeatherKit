@@ -134,7 +134,20 @@ function weatherSource(key: string, name: string): Arg {
     };
 }
 
-const weatherControls = [weatherMode, weatherSource("Weather.CurrentProvider", "[实况] 数据源"), weatherSource("Weather.HourlyProvider", "[小时预报] 数据源"), weatherSource("Weather.DailyProvider", "[每日预报] 数据源")];
+const taiwanWeather: Arg = {
+    key: "Weather.Taiwan",
+    name: "[台湾] 地区与时区",
+    type: "string",
+    defaultValue: "Local",
+    options: [
+        { key: "Local", label: "按查询地点使用台湾天气" },
+        { key: "Off", label: "沿用原设置" },
+    ],
+    description: "Local 对识别出的台湾地点使用 TW、Asia/Taipei 和 Apple 返回的当地天气。仅更正响应中已有的地名，不修改系统收藏。Apple 原样模式优先。",
+    exclude: ["loon", "boxjs"],
+};
+
+const weatherControls = [weatherMode, taiwanWeather, weatherSource("Weather.CurrentProvider", "[实况] 数据源"), weatherSource("Weather.HourlyProvider", "[小时预报] 数据源"), weatherSource("Weather.DailyProvider", "[每日预报] 数据源")];
 export const weather = [weatherProvider, ...weatherControls];
 export const weatherFull = [weatherReplace, ...weather];
 
@@ -170,7 +183,7 @@ const nextHourProvider: Arg = {
 const commute: Arg[] = [
     {
         key: "NextHour.Commute",
-        name: "[通勤] 降雨提醒（Surge 实验）",
+        name: "[通勤] 降雨提醒（Surge）",
         type: "string",
         defaultValue: "Off",
         options: [
@@ -178,7 +191,7 @@ const commute: Arg[] = [
             { key: "All", label: "降雨开始、结束和强降雨" },
             { key: "Heavy", label: "仅强降雨" },
         ],
-        description: "只在收到分钟预报时提醒未来 30 分钟的变化。包含已保存城市，不会后台轮询。",
+        description: "只在收到分钟预报时提醒未来 30 分钟的降雨变化。请核对通勤范围，不会后台轮询。",
         exclude: ["loon", "boxjs"],
     },
     {
@@ -187,6 +200,14 @@ const commute: Arg[] = [
         type: "string",
         defaultValue: "",
         description: "留空不限时段。示例 07:00-09:00|17:00-19:00，支持跨午夜。格式有误时暂停提醒。",
+        exclude: ["loon", "boxjs"],
+    },
+    {
+        key: "NextHour.CommuteArea",
+        name: "[通勤] 提醒范围",
+        type: "string",
+        defaultValue: "Shanghai",
+        description: "Shanghai 为上海中心约 35 公里内。可填 纬度:经度:半径公里，例如 31.23:121.47:15。All 包括所有收藏城市。按查询地点判断，不读取设备定位。",
         exclude: ["loon", "boxjs"],
     },
 ];

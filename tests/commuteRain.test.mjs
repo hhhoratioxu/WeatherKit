@@ -15,7 +15,7 @@ const [{ rainEvent, inCommuteWindow, notifyCommute }, { Response }, { Response: 
 
 const now = 1800000000;
 const area = { latitude: "31.25321", longitude: "121.53647" };
-const enabled = { Commute: "All" };
+const enabled = { Commute: "All", CommuteArea: "All" };
 const items = ["forecastNextHour"];
 const notices = [];
 const store = new Map();
@@ -191,7 +191,7 @@ for (const [kind, codec] of [
     test(`${kind} notify once on unchanged native data in both release and dev`, async () => {
         await run({ weather: "AppleFirst" });
         await run({ handler: dev });
-        assert.deepEqual(notices, [["WeatherKit · 通勤降雨", "Apple", "约 2 分钟后预计开始下雨。"]]);
+        assert.deepEqual(notices, [["WeatherKit · 通勤降雨", "上海附近 · Apple", "约 2 分钟后预计开始下雨。"]]);
         assert.equal(calls, 0);
         assert.equal(store.size, 1);
     });
@@ -199,7 +199,7 @@ for (const [kind, codec] of [
         const result = await run({ unavailable: true });
         assert.equal(result.forecastNextHour.metadata.providerName, "彩云天气");
         assert.equal(calls, 1);
-        assert.deepEqual(notices, [["WeatherKit · 通勤降雨", "彩云天气", "约 3 分钟后预计开始下雨。"]]);
+        assert.deepEqual(notices, [["WeatherKit · 通勤降雨", "上海附近 · 彩云天气", "约 3 分钟后预计开始下雨。"]]);
     });
     test(`${kind} throwing notification does not change the response`, async () => {
         $notification.post = () => {
@@ -211,9 +211,9 @@ for (const [kind, codec] of [
 }
 
 const modulePath = suffix => new URL(`../dist/iRingo.WeatherKit.${suffix}`, import.meta.url);
-test("only the experimental Surge module exposes the opt-in controls", { skip: !existsSync(modulePath("sgmodule")) && "build module arguments first" }, () => {
+test("only the Surge module exposes the opt-in controls", { skip: !existsSync(modulePath("sgmodule")) && "build module arguments first" }, () => {
     const module = readFileSync(modulePath("sgmodule"), "utf8");
-    assert.match(module, /#!arguments = .*NextHour\.Commute:"Off",NextHour\.CommuteHours:""/);
+    assert.match(module, /#!arguments = .*NextHour\.Commute:"Off",NextHour\.CommuteHours:"",NextHour\.CommuteArea:"Shanghai"/);
     for (const version of [2, 3]) {
         const line = module.split("\n").find(s => s.includes(`api.v${version}.weather.response`));
         assert.ok(line.includes('NextHour.Commute="{{{NextHour.Commute}}}"&NextHour.CommuteHours="{{{NextHour.CommuteHours}}}"'));
@@ -221,4 +221,48 @@ test("only the experimental Surge module exposes the opt-in controls", { skip: !
     for (const suffix of ["lpx", "yaml", "snippet", "stoverride"]) {
         if (existsSync(modulePath(suffix))) assert.doesNotMatch(readFileSync(modulePath(suffix), "utf8"), /NextHour\.Commute/);
     }
+});
+test("Shanghai preset excludes saved locations before decoding and groups nearby requests", () => {
+    const scope = { Commute: "All", CommuteArea: "Shanghai" };
+    let reads = 0;
+    const send = (latitude, longitude, options = scope) =>
+        notifyCommute(options, { latitude, longitude }, items, () => {
+            reads++;
+            return rain();
+        });
+    send("25.04", "121.56");
+    send(39.9, 116.4);
+    send(31.25, 121.5, { ...scope, CommuteArea: "wrong" });
+    assert.equal(reads, 0);
+    send("31.23", "121.47");
+    send("31.23", "121.56");
+    assert.equal(notices.length, 1);
+    assert.match(notices[0][1], /上海附近/);
+    assert.equal(reads, 2);
+});
+test("custom commute radius rejects distant or malformed locations and never discloses coordinates", () => {
+    const send = (zone, lat = "25.04", lon = "121.56") => notifyCommute({ Commute: "All", CommuteArea: zone }, { latitude: lat, longitude: lon }, items, () => rain());
+    for (const zone of ["", "0:0:0", "25:121:2500", "25:121:NaN", "25::10", "25.04:121.56:0", "25.04:121.56:1000", "a:b:c", "91:121:5"]) send(zone);
+    send("25.04:121.56:10", "31.23", "121.47");
+    assert.equal(store.size, 0);
+    send("25.04:121.56:10");
+    assert.equal(notices.length, 1);
+    assert.doesNotMatch(JSON.stringify(notices) + store.get("WeatherKit.Commute.v1"), /121\.56|25\.04/);
+});
+test("malformed deduplication state cannot permanently disable notifications", () => {
+    for (const malformed of ["[", "null", "{}", "[null]"]) {
+        store.set("WeatherKit.Commute.v1", malformed);
+        notifyCommute(enabled, area, items, () => rain());
+    }
+    assert.equal(notices.length, 4);
+});
+test("a failed notification is retried on the next valid response", () => {
+    const post = $notification.post;
+    $notification.post = () => {
+        throw Error("denied");
+    };
+    notifyCommute(enabled, area, items, () => rain());
+    $notification.post = post;
+    notifyCommute(enabled, area, items, () => rain());
+    assert.equal(notices.length, 1);
 });

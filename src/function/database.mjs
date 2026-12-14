@@ -1,3 +1,5 @@
+import { $app } from "@nsnanocat/util";
+
 export default {
     WeatherKit: {
         // getStorage merges nested settings in place. Allocate just the defaults for each request.
@@ -5,9 +7,9 @@ export default {
             return {
                 // 只有插件会修改的产品允许被配置关闭；其余 Apple 数据集必须始终透传。
                 DataSets: ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"],
-                Weather: { Replace: ["CN"], Provider: "ColorfulClouds", Mode: "Replace", CurrentProvider: "Inherit", HourlyProvider: "Inherit", DailyProvider: "Inherit" },
+                Weather: { Replace: ["CN"], Provider: "ColorfulClouds", Mode: "Replace", Taiwan: $app === "Surge" || $app === "Egern" ? "Local" : "Off", CurrentProvider: "Inherit", HourlyProvider: "Inherit", DailyProvider: "Inherit" },
                 WeatherAlerts: { Provider: "QWeatherWeb" },
-                NextHour: { Provider: "ColorfulClouds", Commute: "Off", CommuteHours: "" },
+                NextHour: { Provider: "ColorfulClouds", Commute: "Off", CommuteHours: "", CommuteArea: "Shanghai" },
                 AirQuality: {
                     Regions: "",
                     Current: { Pollutants: { Provider: "ColorfulClouds", Units: { Replace: [], Mode: "Scale" } }, Index: { Replace: ["HJ6332012"], Provider: "Calculate", ForceCNPrimaryPollutants: true } },

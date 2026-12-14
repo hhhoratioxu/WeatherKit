@@ -35,6 +35,7 @@ export interface Settings {
     };
     Weather?: {
         Mode?: "Replace" | "AppleFirst" | "Apple";
+        Taiwan?: "Off" | "Local";
         CurrentProvider?: WeatherSource;
         HourlyProvider?: WeatherSource;
         DailyProvider?: WeatherSource;
@@ -69,6 +70,7 @@ export interface Settings {
         /** Surge only. Local notifications on eligible weather responses. */
         Commute?: "Off" | "All" | "Heavy";
         CommuteHours?: string;
+        CommuteArea?: string;
         /**
          * [未来一小时降水强度] 添加范围
          *

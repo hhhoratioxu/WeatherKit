@@ -12,6 +12,8 @@ import WeatherKit2 from "../class/WeatherKit2.mjs";
 import WeatherKit3 from "../class/WeatherKit3.mjs";
 import { notifyCommute } from "../function/commuteRain.mjs";
 import database from "../function/database.mjs";
+import { localTaiwanResponse, withoutValidators } from "../function/localTaiwanResponse.mjs";
+import { localTaiwan } from "../function/taiwanWeather.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
 import providerNameToLogo from "../function/providerNameToLogo.mjs";
@@ -35,6 +37,10 @@ export async function Response($request, $response) {
     const { Settings, Caches, Configs } = setENV("iRingo", "WeatherKit", database);
     Console.logLevel = Settings.LogLevel;
     if (Settings.Weather?.Mode === "Apple") return $response;
+    if (localTaiwan(url, $request, Settings.Weather)) {
+        if (url.pathname.startsWith("/api/v1/availability/")) return $response;
+        return localTaiwanResponse($response, parseWeatherKitURL(url), FORMAT, Settings);
+    }
     const appleFirst = Settings.Weather?.Mode === "AppleFirst";
     const regionAlgorithm = regionalAQI(Settings.AirQuality?.Regions, url);
     const enabled = dataSet => Settings.DataSets.includes(dataSet) && (dataSet !== "airQuality" || regionAlgorithm !== "Apple");
@@ -157,10 +163,7 @@ export async function Response($request, $response) {
                     // Preserve the original response if the replacement cannot be serialized.
                     break;
                 }
-                for (const key of Object.keys($response.headers ?? {})) {
-                    if (["content-length", "content-encoding", "etag", "last-modified", "content-md5", "digest", "cache-control"].includes(key.toLowerCase())) delete $response.headers[key];
-                }
-                $response.headers["Cache-Control"] = "no-store";
+                $response.headers = withoutValidators($response.headers);
                 $response.bodyBytes = undefined;
                 $response.body = text;
                 notifyCommute(Settings.NextHour, parameters, dataSets, () => body.forecastNextHour);
