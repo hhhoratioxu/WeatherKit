@@ -1,3 +1,21 @@
+## v4.0.3-pre.3
+
+### 🆕 New Features
+  * none
+
+### 🛠️ Bug Fixes
+  * 依實際分鐘時段檢查補查結果，忽略已完全過期的降水預報。
+  * 小時及每日預報只有在時間吻合且有可用天氣資料時才更新來源，無匹配時保留 Apple 預報與原始回應。
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * 補充 WK2、WK3 和 JSON 的時段邊界、來源及快取回歸測試。
+
 ## v4.0.3-pre.2
 
 ### 🆕 New Features

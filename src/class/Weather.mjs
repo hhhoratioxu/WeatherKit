@@ -20,6 +20,20 @@ export default class Weather {
         return Math.min(uvIndex, 11);
     }
 
+    // Provider metadata only describes a product when at least one forecast row was usable.
+    static mergeProduct(original, replacement, key) {
+        if (!replacement?.metadata || replacement.metadata.temporarilyUnavailable === true) return original;
+        const rows = original?.[key];
+        if (!Array.isArray(rows) || !Array.isArray(replacement[key])) return original;
+        const merged = Weather.mergeForecast(rows, replacement[key], true);
+        if (merged === rows) return original;
+        return { ...original, [key]: merged, metadata: { ...original.metadata, ...replacement.metadata } };
+    }
+
+    static hasWeatherValue(row) {
+        return Number.isFinite(row?.temperature) || Number.isFinite(row?.temperatureMax) || Number.isFinite(row?.temperatureMin) || !!row?.conditionCode?.length || Number.isFinite(row?.precipitationChance) || Number.isFinite(row?.precipitationAmount) || Number.isFinite(row?.precipitationAmount?.expected);
+    }
+
     /**
      * 将新的气象数组合并到原始气象数组
      * @param {array} to - 原始气象数组
@@ -31,9 +45,13 @@ export default class Weather {
         let merged = to;
         let i = 0,
             j = 0;
-        while (i < to.length) {
-            const forecastStart = to[i].forecastStart;
-            const newForecastStart = j < from.length ? from[j].forecastStart : Number.POSITIVE_INFINITY;
+        while (i < to.length && j < from.length) {
+            const forecastStart = to[i]?.forecastStart;
+            const newForecastStart = from[j]?.forecastStart;
+            if (!Number.isFinite(newForecastStart) || newForecastStart <= 0 || !Weather.hasWeatherValue(from[j])) {
+                j++;
+                continue;
+            }
 
             if (forecastStart === newForecastStart) {
                 if (preserveOriginal) {

@@ -31,7 +31,8 @@ const replacement = {
     previousDayComparison: "UNKNOWN",
 };
 
-beforeEach(() => {
+beforeEach(t => {
+    t.mock.method(Date, "now", () => 2000000000000);
     globalThis.$argument = {
         LogLevel: "OFF",
         Storage: "Argument",

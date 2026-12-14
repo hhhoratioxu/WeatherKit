@@ -1,6 +1,6 @@
 {
     "name": "@nsringo/weatherkit",
-    "version": "4.0.3-pre.2",
+    "version": "4.0.3-pre.3",
     "organizationName": " iRingo",
     "displayName": " iRingo: 🌤 WeatherKit",
     "description": "iOS 18 & macOS 15 & watchOS 11\n1.解锁全部天气功能\n2.修改空气质量数据\n3.修改下一小时降水数据\n4.修改天气数据\n5.修改天气预警数据",
@@ -34,6 +34,7 @@
         "packages/*"
     ],
     "scripts": {
+        "test": "node --test tests/*.test.mjs",
         "dev": "npm-run-all --parallel build:dev build:dev-args",
         "dev:pages": "npx wrangler pages dev --port 8787",
         "dev:workers": "npx wrangler dev -c wrangler.workers.jsonc",

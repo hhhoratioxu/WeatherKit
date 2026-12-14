@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import { ByteBuffer } from "flatbuffers";
 
 globalThis.$environment = { "surge-version": "test" };
@@ -9,6 +9,7 @@ globalThis.$argument = { Storage: "Argument", LogLevel: "OFF" };
 const [{ Response }, { Response: ResponseDev }, { default: WeatherKit2 }, { default: WeatherKit3 }] = await Promise.all([import("../src/process/Response.mjs"), import("../src/process/Response.dev.mjs"), import("../src/class/WeatherKit2.mjs"), import("../src/class/WeatherKit3.mjs")]);
 
 const time = 1800000000;
+beforeEach(t => t.mock.method(Date, "now", () => time * 1000));
 const apple = {
     metadata: { providerName: "Apple", sourceType: "MODELED", temporarilyUnavailable: true },
     minutes: [],
@@ -85,6 +86,22 @@ for (const [name, codec] of [
             assert.equal(dry.forecast.minutes.length, 5);
             assert.equal(dry.forecast.minutes[0].precipitationIntensity, 0);
         }
+    });
+
+    test(`${name} ignores expired third-party minutes even when metadata was just refreshed`, async () => {
+        const oldTime = new Date((time - 3 * 3600) * 1000).toISOString();
+        for (const settings of [
+            { payload: { ...caiyun(), server_time: time - 3 * 3600 } },
+            { provider: "QWeather", payload: { ...qweather, updateTime: oldTime, minutely: [{ fxTime: oldTime, precip: "1" }] } },
+            { payload: caiyun([0.3]) }, // Last interval ends exactly at now.
+        ]) {
+            const result = await replay(codec, settings);
+            assert.equal(result.calls.length, 1);
+            result.unchanged();
+        }
+        const partial = await replay(codec, { payload: caiyun([0, 0.5, 0]) });
+        assert.equal(partial.forecast.metadata.providerName, "彩云天气");
+        assert.equal(partial.forecast.minutes[1].precipitationIntensity, 0.5);
     });
 
     test(`${name} preserves Apple dry forecasts, opt-out and unsupported regions without HTTP`, async () => {

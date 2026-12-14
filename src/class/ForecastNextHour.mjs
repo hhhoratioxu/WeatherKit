@@ -9,6 +9,14 @@ export default class ForecastNextHour {
     // iOS 27 hides NextHour data once its metadata is more than 15 minutes old.
     static ExpirationInterval = 10 * 60;
 
+    // A refresh can give an old forecast a new metadata.expireTime. Check the actual last minute.
+    static hasRemainingMinutes(forecast, now = Date.now() / 1000) {
+        const minutes = forecast?.minutes;
+        if (!forecast?.metadata || forecast.metadata.temporarilyUnavailable === true || !Array.isArray(minutes)) return false;
+        const lastStart = minutes.at(-1)?.startTime;
+        return Number.isFinite(lastStart) && lastStart + 60 > now;
+    }
+
     static #Configs = {
         Pollutants: {
             co: "CO",
