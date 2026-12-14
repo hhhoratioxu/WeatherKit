@@ -792,6 +792,7 @@ export default class QWeather {
                 case "200": {
                     const timeStamp = (Date.now() / 1000) | 0;
                     const reportedTime = Math.trunc(new Date(body?.updateTime).getTime() / 1000);
+                    if (!Number.isFinite(reportedTime) || reportedTime <= 0) throw new Error("Invalid minutely update time");
                     let minuteStemp = new Date(body?.updateTime).setSeconds(0, 0);
                     minuteStemp = minuteStemp.valueOf() / 1000;
                     forecastNextHour = {
@@ -799,8 +800,9 @@ export default class QWeather {
                             attributionUrl: body?.fxLink,
                             expireTime: timeStamp + ForecastNextHour.ExpirationInterval,
                             language: "zh-CN", // `${this.language}-${this.country}`, // body?.lang,
-                            latitude: this.latitude,
-                            longitude: this.longitude,
+                            // URL 坐标是字符串，WK3 的浮点字段只接受数值。
+                            latitude: this.version === "v3" ? Number(this.latitude) : this.latitude,
+                            longitude: this.version === "v3" ? Number(this.longitude) : this.longitude,
                             providerLogo: providerNameToLogo("和风天气", this.version),
                             providerName: "和风天气",
                             readTime: timeStamp,
@@ -849,6 +851,7 @@ export default class QWeather {
             }
         } catch (error) {
             Console.error(`Minutely: ${error}`);
+            return;
         } finally {
             //Console.debug(`forecastNextHour: ${JSON.stringify(forecastNextHour, null, 2)}`);
             Console.info("✅ Minutely");

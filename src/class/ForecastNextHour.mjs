@@ -103,6 +103,8 @@ export default class ForecastNextHour {
         // refer: https://docs.caiyunapp.com/weather-api/v2/v2.6/tables/precip.html
 
         minutes = minutes.map((minute, i) => {
+            // 在数值运算前拒绝无效数据，避免 null 被换算成“无降水”。
+            if (!Number.isFinite(minute.startTime) || minute.startTime <= 0 || !Number.isFinite(minute.precipitationIntensity) || minute.precipitationIntensity < 0) throw new Error("Invalid forecast minute");
             // 根据precipitationIntensity来猜测生成perceivedPrecipitationIntensity
             minute.precipitationIntensity = Math.trunc(minute.precipitationIntensity * 1000000) / 1000000;
             minute.perceivedPrecipitationIntensity = ForecastNextHour.#ConvertPrecipitationIntensity(minute.precipitationIntensity, units);

@@ -332,6 +332,7 @@ export default class ColorfulClouds {
             }
         } catch (error) {
             Console.error(`Minutely: ${error}`);
+            return;
         } finally {
             //Console.debug(`forecastNextHour: ${JSON.stringify(forecastNextHour, null, 2)}`);
             Console.info("✅ Minutely");

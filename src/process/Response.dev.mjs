@@ -233,7 +233,10 @@ export async function Response($request, $response) {
                                                         matchEnum.conditionType();
                                                         matchEnum.forecastToken();
                                                     }
-                                                    body.forecastNextHour = await InjectForecastNextHour(body.forecastNextHour, Settings, enviroments);
+                                                    const nextHour = await InjectForecastNextHour(body.forecastNextHour, Settings, enviroments);
+                                                    // WK2 只编码补丁中的产品。未补齐时保留 Apple 原始槽位。
+                                                    if (nextHour === body.forecastNextHour) delete body.forecastNextHour;
+                                                    else body.forecastNextHour = nextHour;
                                                     break;
                                                 }
                                                 case "news": {
@@ -519,7 +522,8 @@ async function InjectForecastHourly(forecastHourly, Settings, enviroments, prese
 async function InjectForecastNextHour(forecastNextHour, Settings, enviroments) {
     Console.info("☑️ InjectForecastNextHour");
 
-    if (forecastNextHour) {
+    // Apple 可能返回暂不可用的占位产品。零降水和未标记的产品仍由 Apple 提供。
+    if (forecastNextHour && forecastNextHour.metadata?.temporarilyUnavailable !== true) {
         Console.info("✅ InjectForecastNextHour");
         return forecastNextHour;
     }
@@ -538,9 +542,12 @@ async function InjectForecastNextHour(forecastNextHour, Settings, enviroments) {
             break;
         }
     }
-    if (newForecastNextHour?.metadata) {
-        newForecastNextHour.metadata = { ...forecastNextHour?.metadata, ...newForecastNextHour.metadata };
-        forecastNextHour = { ...forecastNextHour, ...newForecastNextHour };
+    if (newForecastNextHour?.metadata && newForecastNextHour.metadata.temporarilyUnavailable !== true && Array.isArray(newForecastNextHour.minutes) && newForecastNextHour.minutes.length > 0) {
+        forecastNextHour = {
+            ...forecastNextHour,
+            ...newForecastNextHour,
+            metadata: { ...forecastNextHour?.metadata, ...newForecastNextHour.metadata, temporarilyUnavailable: false },
+        };
         forecastNextHour.metadata.providerLogo ||= providerNameToLogo(forecastNextHour.metadata.providerName);
         Console.debug(`forecastNextHour: ${JSON.stringify(forecastNextHour, null, 2)}`);
     }
