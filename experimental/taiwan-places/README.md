@@ -15,3 +15,22 @@
 尚未取得带有真实天气调用标识的 iPhone 地点请求及其线路响应。系统可能直接使用已保存的城市、其他域名、其他封装或加密内容。只有请求体内能识别天气应用标识，且响应中有符合实测结构的台北城市记录、坐标和地区标志，才尝试替换特定字段。已保存的城市不会被主动刷新。
 
 如果后续获准做真机测试，只需确认天气请求能否配对、响应能否识别，以及搜索结果和城市标题是否更新。没有证据前保持实验文件独立，避免影响共享地点服务。
+
+## 天气详情页底部的地址
+
+2026-12-14，在 macOS 27.3 上用 [MKLocalSearch](https://developer.apple.com/documentation/mapkit/mklocalsearch) 查询公开城市名「台北市」，使用 `resultTypes = [.address]`。新请求直接返回的地点名称为 `Taibei`。对同一个结果读取 [MKAddressRepresentations](https://developer.apple.com/documentation/mapkit/mkaddressrepresentations)，得到以下两组文本。
+
+| 本机地点查询结果 | 返回值 |
+| --- | --- |
+| `cityWithContext(.short)` 和 `fullAddress(includingRegion: false, singleLine: true)` | Taibei, Taiwan |
+| `cityWithContext(.full)` 和 `fullAddress(includingRegion: true, singleLine: true)` | Taibei, Taiwan China |
+
+换用「臺北市」仍得到相同的完整地址。本机观察到的台北 WeatherKit v3 响应没有 `locationInfo`。检查了全部 15 个已知根产品，未找到这段英文。在独立地点记录的三处格式化地址字段里找到了它。这个结果支持地名来自系统地点数据的判断，仍不能据此认定 iPhone 页脚具体调用了哪个接口。
+
+离线用模拟的天气应用请求与所观察的城市记录配对，`Taiwan China` 从 3 处变成 0 处。新增合成回归样本覆盖下列地址路径。Node.js 和 Mac Surge WebView 逐字节核对了三处替换、模拟的来源字段、未知字段和地图请求原样保留。
+
+- `4.8.5.1.3.11`
+- `4.8.31.1.101.2.11`
+- `4.8.31.1.101.100.9`
+
+天气订阅只处理 `weatherkit.apple.com`。地点实验没有自动添加共享地图域名，现有天气订阅不会运行此脚本。系统地点服务可能使用已保存的记录或与本样本不同的协议封装。

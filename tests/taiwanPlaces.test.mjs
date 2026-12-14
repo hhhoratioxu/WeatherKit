@@ -118,3 +118,30 @@ test("Taipei experiment keeps the Chinese city name and removes the exact provin
     const out = h.end(place({ title: "台北市", suffix: "中国台湾省" }));
     assert.deepEqual(Buffer.from(out.body), place({ title: "台北市", country: "TW", zone: "Asia/Taipei", suffix: "台湾" }));
 });
+
+// The Taipei city record repeats the formatted locality in the address component
+// and in two representations. Metadata strings outside those fields stay opaque.
+test("Taipei weather footer normalizes all three observed address labels without changing attribution", () => {
+    const city = (title, suffix, zone, country, region) => {
+        const component = (id, ...children) => msg(4, msg(8, msg(id, ...children)));
+        const address = msg(15, msg(1, region), msg(2, country), msg(3, "Taiwan"), msg(6, title));
+        const formatted = Buffer.concat([msg(11, title), msg(11, suffix), address]);
+        return Buffer.concat([
+            component(1, msg(10, msg(3, title))),
+            component(2, msg(1, dbl(1, 25.04), dbl(2, 121.56)), msg(4, msg(1, zone))),
+            component(5, msg(1, msg(3, formatted))),
+            component(31, msg(1, msg(101, msg(1, title), msg(2, formatted), msg(100, msg(1, title), msg(9, suffix))))),
+            msg(91, "中央氣象署 + Apple Weather"),
+            msg(92, "Taiwan China"),
+        ]);
+    };
+    const input = city("Taibei", "Taiwan China", "Asia/Shanghai", "CN", "China");
+    const expected = city("Taipei", "Taiwan", "Asia/Taipei", "TW", "Taiwan");
+    const h = harness();
+    unchanged(h.start());
+    assert.deepEqual(Buffer.from(h.end(msg(3, input)).body), msg(3, expected));
+    unchanged(h.start());
+    unchanged(h.end(msg(3, expected)));
+    unchanged(h.start({ body: msg(1, "com.apple.Maps") }));
+    unchanged(h.end(msg(3, input)));
+});
