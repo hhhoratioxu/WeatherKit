@@ -66,6 +66,9 @@ export interface Settings {
         Provider?: "WeatherKit" | "QWeatherWeb" | "QWeather" | "ColorfulClouds";
     };
     NextHour?: {
+        /** Surge only. Local notifications on eligible weather responses. */
+        Commute?: "Off" | "All" | "Heavy";
+        CommuteHours?: string;
         /**
          * [未来一小时降水强度] 添加范围
          *

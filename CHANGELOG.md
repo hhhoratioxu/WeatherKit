@@ -1,3 +1,20 @@
+## v4.0.3-commute.1
+
+### 🆕 New Features
+  * 新增 Surge 通勤降雨提醒實驗，預設關閉。可選擇開始、結束與強降雨，或只接收強降雨提醒，支援每日時段與跨午夜。
+
+### 🛠️ Bug Fixes
+  * none
+
+### 🔣 Dependencies
+  * none
+
+### ‼️ Breaking Changes
+  * none
+
+### 🔄 Other Changes
+  * 只檢查已收到的分鐘預報，按地區網格和降雨時段去重，不增加查詢或背景輪詢。
+
 ## v4.0.3-pre.5
 
 ### 🆕 New Features

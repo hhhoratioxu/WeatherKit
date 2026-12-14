@@ -7,7 +7,7 @@ export default {
                 DataSets: ["airQuality", "currentWeather", "forecastDaily", "forecastHourly", "forecastNextHour", "weatherAlerts"],
                 Weather: { Replace: ["CN"], Provider: "ColorfulClouds", Mode: "Replace", CurrentProvider: "Inherit", HourlyProvider: "Inherit", DailyProvider: "Inherit" },
                 WeatherAlerts: { Provider: "QWeatherWeb" },
-                NextHour: { Provider: "ColorfulClouds" },
+                NextHour: { Provider: "ColorfulClouds", Commute: "Off", CommuteHours: "" },
                 AirQuality: {
                     Regions: "",
                     Current: { Pollutants: { Provider: "ColorfulClouds", Units: { Replace: [], Mode: "Scale" } }, Index: { Replace: ["HJ6332012"], Provider: "Calculate", ForceCNPrimaryPollutants: true } },

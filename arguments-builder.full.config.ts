@@ -167,8 +167,31 @@ const nextHourProvider: Arg = {
     description: "使用选定的数据源填充未来一小时降水强度的数据。",
 };
 
+const commute: Arg[] = [
+    {
+        key: "NextHour.Commute",
+        name: "[通勤] 降雨提醒（Surge 实验）",
+        type: "string",
+        defaultValue: "Off",
+        options: [
+            { key: "Off", label: "关闭" },
+            { key: "All", label: "降雨开始、结束和强降雨" },
+            { key: "Heavy", label: "仅强降雨" },
+        ],
+        description: "只在收到分钟预报时提醒未来 30 分钟的变化。包含已保存城市，不会后台轮询。",
+        exclude: ["loon", "boxjs"],
+    },
+    {
+        key: "NextHour.CommuteHours",
+        name: "[通勤] 提醒时段（Surge 本地时间）",
+        type: "string",
+        defaultValue: "",
+        description: "留空不限时段。示例 07:00-09:00|17:00-19:00，支持跨午夜。格式有误时暂停提醒。",
+        exclude: ["loon", "boxjs"],
+    },
+];
 export const nextHour = [nextHourProvider];
-export const nextHourFull = [nextHourProvider];
+export const nextHourFull = [nextHourProvider, ...commute];
 
 const airQualityCurrentPollutantsProvider: Arg = {
     key: "AirQuality.Current.Pollutants.Provider",

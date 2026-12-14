@@ -10,6 +10,7 @@ import Weather from "../class/Weather.mjs";
 import WeatherAlerts from "../class/WeatherAlerts.mjs";
 import WeatherKit2 from "../class/WeatherKit2.mjs";
 import WeatherKit3 from "../class/WeatherKit3.mjs";
+import { notifyCommute } from "../function/commuteRain.mjs";
 import database from "../function/database.mjs";
 import mergeWeatherKitAvailability from "../function/mergeWeatherKitAvailability.mjs";
 import parseWeatherKitURL from "../function/parseWeatherKitURL.mjs";
@@ -144,7 +145,10 @@ export async function Response($request, $response) {
                         }
                     }),
                 );
-                if (!changed) break;
+                if (!changed) {
+                    notifyCommute(Settings.NextHour, parameters, dataSets, () => body.forecastNextHour);
+                    break;
+                }
 
                 let text;
                 try {
@@ -159,6 +163,7 @@ export async function Response($request, $response) {
                 $response.headers["Cache-Control"] = "no-store";
                 $response.bodyBytes = undefined;
                 $response.body = text;
+                notifyCommute(Settings.NextHour, parameters, dataSets, () => body.forecastNextHour);
                 break;
             }
 
@@ -290,6 +295,9 @@ export async function Response($request, $response) {
                                         }),
                                     );
                                     rawBody = WeatherKit2.encode(ByteBuffer, body);
+                                    if ($response.status === 200) {
+                                        notifyCommute(Settings.NextHour, parameters, dataSets, () => WeatherKit2.decode(new flatbuffers.ByteBuffer(rawBody), ["forecastNextHour"]).forecastNextHour);
+                                    }
                                     break;
                                 }
                                 case url.pathname.startsWith("/api/v3/weather/"): {
@@ -385,6 +393,9 @@ export async function Response($request, $response) {
                                         }),
                                     );
                                     if (Object.keys(patch).length > 0) rawBody = WeatherKit3.encode(ByteBuffer, patch);
+                                    if ($response.status === 200 && !failed.has("forecastNextHour")) {
+                                        notifyCommute(Settings.NextHour, parameters, dataSets, () => WeatherKit3.decode(new flatbuffers.ByteBuffer(rawBody), ["forecastNextHour"]).forecastNextHour);
+                                    }
                                     break;
                                 }
                             }
