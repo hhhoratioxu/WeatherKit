@@ -256,3 +256,9 @@ test("the Surge release uses two narrow dispatcher hooks, a pinned asset and onl
     unchanged(h.start({ body: msg(1, "com.apple.Maps") }));
     unchanged(h.end());
 });
+test("the shared Egern transform and other clients never inherit the Surge-only place host or hooks", { skip: !existsSync(moduleURL) }, () => {
+    for (const extension of ["yaml", "lpx", "snippet", "stoverride"]) {
+        const module = readFileSync(new URL("../dist/iRingo.WeatherKit." + extension, import.meta.url), "utf8");
+        assert.doesNotMatch(module, /dispatcher.*autonavi|Taipei\.Place\.|TaiwanPlaces\.js/i, extension);
+    }
+});

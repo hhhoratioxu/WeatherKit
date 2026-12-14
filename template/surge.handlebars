@@ -1,5 +1,6 @@
 #!name = {{@package 'displayName'}}
-#!desc = {{inline (@package 'description')}}\n台北天气地址修正会额外解密地图共用域名 dispatcher.is.autonavi.com。关闭文字修正不会取消域名解密。
+{{! The shared pass generates Egern. Only the Surge-only pass in arguments-builder.commute.config.ts includes NextHour.Commute. }}
+#!desc = {{inline (@package 'description')}}{{#if (lookup (split arguments 'NextHour.Commute:') 1)}}\n台北天气地址修正会额外解密地图共用域名 dispatcher.is.autonavi.com。关闭文字修正不会取消域名解密。{{/if}}
 #!openUrl = {{@package 'openUrl'}}
 #!author = {{@package 'contributors'}}
 #!homepage = {{@package 'homepage'}}
@@ -25,8 +26,10 @@ AND,((OR,((IP-ASN,714,no-resolve),(IP-ASN,6185,no-resolve))),(PROTOCOL,QUIC),(NO
 🌤 WeatherKit.api.v2.weather.response = type=http-response, pattern=^https?:\/\/weatherkit\.apple\.com\/api\/v2\/weather\/, requires-body=1, binary-body-mode=1, engine=webview, script-path=https://github.com/NSRingo/WeatherKit/releases/download/v{{@package 'version'}}/response.bundle.js, argument={{{scriptParams}}}
 🌤 WeatherKit.api.v3.weather.response = type=http-response, pattern=^https?:\/\/weatherkit\.apple\.com\/api\/v3\/weather\/, requires-body=1, binary-body-mode=1, engine=webview, script-path=https://github.com/NSRingo/WeatherKit/releases/download/v{{@package 'version'}}/response.bundle.js, argument={{{scriptParams}}}
 
+{{#if (lookup (split arguments 'NextHour.Commute:') 1)}}
 Taipei.Place.Pair = type=http-request, pattern=^https:\/\/dispatcher\.is\.autonavi\.com\/dispatcher(?:\?|$), requires-body=1, binary-body-mode=1, max-size=65536, engine=webview, script-path=https://github.com/NSRingo/WeatherKit/releases/download/v{{@package 'version'}}/TaiwanPlaces.js, argument=Storage="\{{{Storage}}}"&Weather.Mode="\{{{Weather.Mode}}}"&Weather.Taiwan="\{{{Weather.Taiwan}}}"
 Taipei.Place.Label = type=http-response, pattern=^https:\/\/dispatcher\.is\.autonavi\.com\/dispatcher(?:\?|$), requires-body=1, binary-body-mode=1, max-size=262144, engine=webview, script-path=https://github.com/NSRingo/WeatherKit/releases/download/v{{@package 'version'}}/TaiwanPlaces.js, argument=Storage="\{{{Storage}}}"&Weather.Mode="\{{{Weather.Mode}}}"&Weather.Taiwan="\{{{Weather.Taiwan}}}"
+{{/if}}
 
 [MITM]
-hostname = %APPEND% weatherkit.apple.com, dispatcher.is.autonavi.com
+hostname = %APPEND% weatherkit.apple.com{{#if (lookup (split arguments 'NextHour.Commute:') 1)}}, dispatcher.is.autonavi.com{{/if}}
