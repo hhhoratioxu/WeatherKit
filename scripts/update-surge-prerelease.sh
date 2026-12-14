@@ -31,7 +31,11 @@ if ! jq -e --arg tag "$tag" '.tag_name == $tag and .prerelease and (.draft | not
     exit 1
 fi
 
-for asset in "$module" request.bundle.js response.bundle.js; do
+scripts=(request.bundle.js response.bundle.js)
+if jq -e 'any(.assets[]; .name == "TaiwanPlaces.js")' "$download_dir/release.json" > /dev/null; then
+    scripts+=(TaiwanPlaces.js)
+fi
+for asset in "$module" "${scripts[@]}"; do
     asset_url="$release_url/$asset"
     digest="$(jq -er --arg name "$asset" --arg url "$asset_url" '
         .assets[]
@@ -47,9 +51,16 @@ for asset in "$module" request.bundle.js response.bundle.js; do
 done
 
 script_urls="$(sed -nE 's/.*script-path[[:space:]]*=[[:space:]]*"?([^",[:space:]]+).*/\1/p' "$download_dir/$module" | LC_ALL=C sort -u)"
-expected_urls="$(printf '%s/request.bundle.js\n%s/response.bundle.js\n' "$release_url" "$release_url")"
+expected_urls="$(for script in "${scripts[@]}"; do printf '%s/%s\n' "$release_url" "$script"; done | LC_ALL=C sort -u)"
+if [[ ${#scripts[@]} -eq 3 ]]; then
+    if [[ "$(grep -cF "script-path=$release_url/TaiwanPlaces.js," "$download_dir/$module")" != 2 ]] ||
+        ! grep -Fxq "hostname = %APPEND% weatherkit.apple.com, dispatcher.is.autonavi.com" "$download_dir/$module"; then
+        printf 'Unexpected Taipei place hooks or MITM hosts.\n' >&2
+        exit 1
+    fi
+fi
 if ! rg -Fxq "#!version = ${tag#v}" "$download_dir/$module" || [[ "$script_urls" != "$expected_urls" ]]; then
-    printf 'The Surge module must declare %s and use both scripts from the same release.\n' "$tag" >&2
+    printf 'The Surge module must declare %s and use only the verified scripts from the same release.\n' "$tag" >&2
     exit 1
 fi
 
