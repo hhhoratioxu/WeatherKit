@@ -1,5 +1,5 @@
 #!name = WeatherKit · 台北地点实验（本地）
-#!desc = 仅供已能读取对应 dispatcher 流量的本地验证环境使用。未添加解密域名。仅验证过离线城市记录，未验证 iPhone 搜索链路。
+#!desc = 只把台北天气地址中的 Taiwan China 改为 Taiwan，保留原城市拼写。仅供已能读取该地点服务的本地环境验证，未添加解密域名。新版尚未联网验证。
 [Script]
 Taipei.Place.Pair = type=http-request, pattern=^https:\/\/dispatcher\.is\.autonavi\.com\/dispatcher(?:\?|$), requires-body=1, binary-body-mode=1, max-size=65536, engine=webview, script-path=TaiwanPlaces.js
 Taipei.Place.Test = type=http-response, pattern=^https:\/\/dispatcher\.is\.autonavi\.com\/dispatcher(?:\?|$), requires-body=1, binary-body-mode=1, max-size=262144, engine=webview, script-path=TaiwanPlaces.js

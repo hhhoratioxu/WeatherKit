@@ -96,77 +96,80 @@
         }
         return dirty ? join(parts) : data;
     }
-    // Exact field paths in a city PDPlace. Never replace all text in the payload.
-    function city(data, list) {
+    // Match complete address components, not substrings or other fields with the same text.
+    const original = encode("Taiwan China");
+    const replacement = encode("Taiwan");
+    const cityNames = new Set(["Taibei", "Taipei", "台北", "台北市", "臺北", "臺北市"]);
+    const address = { 2: "country", 3: "region" };
+    const formatted = { 11: "label", 15: address };
+    const shape = {
+        4: {
+            8: {
+                1: { 10: { 3: "name" } },
+                2: { 1: "point" },
+                5: { 1: { 3: formatted } },
+                31: { 1: { 101: { 1: "name", 2: formatted, 5: address, 100: { 9: "label" } } } },
+            },
+        },
+    };
+    function city(data) {
+        let taipei = false,
+            conflict = false;
         const decoder = new TextDecoder("utf-8", { fatal: true });
-        const labels = new Map([
-            ["Taibei", "Taipei"],
-            ["Taiwan Taibei", "Taipei"],
-            ["Taiwan China", "Taiwan"],
-            ["Taibei,Taiwan,China", "Taipei,Taiwan"],
-            ["台湾省", "台湾"],
-            ["台灣省", "台灣"],
-            ["臺灣省", "臺灣"],
-            ["中国台湾省", "台湾"],
-            ["中國台灣省", "台灣"],
-            ["中國臺灣省", "臺灣"],
-        ]);
-        const address = {
-            1: new Map([
-                ["China", "Taiwan"],
-                ["中国", "台湾"],
-                ["中國", "臺灣"],
-            ]),
-            2: new Map([["CN", "TW"]]),
-            3: labels,
-            6: labels,
-        };
-        const formatted = { 11: labels, 15: address };
-        const info = { 1: labels, 2: formatted, 3: labels, 5: address, 100: { 1: labels, 3: labels, 4: labels, 6: labels, 7: labels, 8: labels, 9: labels } };
-        const shape = { 4: { 8: { 1: { 10: { 3: labels }, 11: { 3: labels } }, 2: { 1: "point", 4: { 1: new Map([["Asia/Shanghai", "Asia/Taipei"]]) } }, 5: { 1: { 3: formatted }, 2: { 3: labels }, 3: { 3: address } }, 30: { 1: labels, 5: labels }, 31: { 1: { 101: info } } } }, 201: { 2: { 2: { 1: labels } } } };
-        const markers = [];
-        const change = (input, items, rule, path) =>
-            rewrite(input, items, field => {
+        function change(input, rule) {
+            return rewrite(input, fields(input), field => {
                 const spec = rule[field.num];
-                if (!spec || field.type !== 2) return;
-                const p = path + "." + field.num,
-                    value = field.value;
+                if (!spec) return;
+                if (field.type !== 2) throw RangeError();
+                const value = field.value;
+                if (typeof spec === "object") return change(value, spec);
+                if (spec === "label") {
+                    if (value.length === original.length && matches(value, original)) return replacement;
+                    return;
+                }
+                // The two observed search labels live in component 31.
+                // Any conflicting city, point or administrative area vetoes the change.
                 if (spec === "point") {
                     const point = fields(value);
                     if (point.length !== 2 || point[0].num !== 1 || point[1].num !== 2 || point.some(f => f.type !== 1)) throw RangeError();
                     const [lat, lon] = point.map(({ value: b }) => new DataView(b.buffer, b.byteOffset, 8).getFloat64(0, true));
-                    if (!(lat > 24.95 && lat < 25.22 && lon > 121.44 && lon < 121.68)) throw RangeError();
-                    markers.push("point");
+                    if (!(lat > 24.95 && lat < 25.22 && lon > 121.44 && lon < 121.68)) conflict = true;
                     return;
                 }
-                if (!(spec instanceof Map)) return change(value, fields(value), spec, p);
-                if (value.length > 100) return;
-                const name = decoder.decode(value);
-                if (p === ".4.8.1.10.3" && ["Taibei", "台北", "台北市", "臺北", "臺北市"].includes(name)) markers.push("name");
-                if (p === ".4.8.5.1.3.15.2" && name === "CN") markers.push("code");
-                if (p === ".4.8.5.1.3.15.3" && ["Taiwan", "台湾", "台灣", "臺灣", "台湾省", "台灣省", "臺灣省"].includes(name)) markers.push("region");
-                return spec.has(name) ? encode(spec.get(name)) : undefined;
+                if (value.length > 100) throw RangeError();
+                const text = decoder.decode(value);
+                if (spec === "name") {
+                    if (cityNames.has(text)) taipei = true;
+                    else conflict = true;
+                } else if (spec === "country" && !["CN", "TW"].includes(text)) conflict = true;
+                else if (spec === "region" && !["Taiwan", "台湾", "台灣", "臺灣", "台湾省", "台灣省", "臺灣省"].includes(text)) conflict = true;
             });
-        const result = change(data, list, shape, "");
-        return markers.sort().join(",") === "code,name,point,region" ? result : data;
+        }
+        const changed = change(data, shape);
+        return taipei && !conflict ? changed : data;
     }
-    function visit(data, depth = 0) {
-        if (data.length < 64 || depth > 4) return data;
-        let list;
-        try {
-            list = fields(data);
-        } catch {
-            return data;
+    function results(data, path, i = 0) {
+        if (path.length === i) return city(data);
+        return rewrite(data, fields(data), f => (f.num === path[i] && f.type === 2 ? results(f.value, path, i + 1) : undefined));
+    }
+    function visit(body) {
+        if (body[0] === 0) {
+            // ARPC v1 uses big-endian version, response type and payload size.
+            // Never guess offsets by scanning for something that looks like protobuf.
+            const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
+            if (view.getUint16(0) !== 1 || view.getUint32(6) !== body.length - 10) return body;
+            const payload = body.subarray(10);
+            if (matches(payload, encode("bv")) || matches(payload, [31, 139])) return body;
+            const updated = results(payload, [10, 2]);
+            if (updated === payload) return body;
+            const out = join([body.subarray(0, 10), updated]);
+            new DataView(out.buffer).setUint32(6, updated.length);
+            return out;
         }
-        if (list.filter(f => f.num === 4 && f.type === 2).length >= 3) {
-            try {
-                const next = city(data, list);
-                if (next !== data) return next;
-            } catch {
-                return data;
-            }
-        }
-        return rewrite(data, list, f => (f.type === 2 && f.value.length >= 64 ? visit(f.value, depth + 1) : undefined));
+        // Local PDPlace records may be replayed without the outer search envelope.
+        const root = fields(body);
+        if (root.some(f => f.num === 10 && f.type === 2)) return results(body, [10, 2]);
+        return root.some(f => f.num === 4 && f.type === 2) ? city(body) : body;
     }
     function run() {
         const req = $request;

@@ -76,8 +76,8 @@ test("Taipei experiment pairs one Weather request and preserves unknown fields, 
     unchanged(h.start());
     assert.deepEqual(JSON.parse(h.stored()), [["one", 1000]]);
     const other = place({ lat: 31.23 });
-    const out = h.end(msg(3, msg(6, other), msg(6, place())));
-    assert.deepEqual(Buffer.from(out.body), msg(3, msg(6, other), msg(6, place({ title: "Taipei", country: "TW", zone: "Asia/Taipei", suffix: "Taiwan" }))));
+    const out = h.end(Buffer.concat([msg(10, msg(2, other)), msg(10, msg(2, place()))]));
+    assert.deepEqual(Buffer.from(out.body), Buffer.concat([msg(10, msg(2, other)), msg(10, msg(2, place({ suffix: "Taiwan" })))]));
     assert.deepEqual({ ...out.headers }, { "Cache-Control": "no-store", "X-Unknown": "preserved" });
     unchanged(h.end());
     assert.equal(h.stored(), "[]");
@@ -112,36 +112,93 @@ test("Taipei experiment leaves alternate city records, signed responses and unsu
         unchanged(h.end(input, {}, res));
     }
 });
-test("Taipei experiment keeps the Chinese city name and removes the exact province suffix", () => {
-    const h = harness();
-    h.start();
-    const out = h.end(place({ title: "台北市", suffix: "中国台湾省" }));
-    assert.deepEqual(Buffer.from(out.body), place({ title: "台北市", country: "TW", zone: "Asia/Taipei", suffix: "台湾" }));
+test("Chinese, partial and already normalized place labels are untouched", () => {
+    for (const suffix of ["中国台湾省", "中國臺灣省", "台湾省", "Taiwan", "Taiwan, China", "Taiwan China Maritime", "Weather for Taibei, Taiwan China", "China"]) {
+        const h = harness();
+        h.start();
+        unchanged(h.end(place({ title: "台北市", suffix })));
+    }
 });
 
-// The Taipei city record repeats the formatted locality in the address component
-// and in two representations. Metadata strings outside those fields stay opaque.
-test("Taipei weather footer normalizes all three observed address labels without changing attribution", () => {
-    const city = (title, suffix, zone, country, region) => {
-        const component = (id, ...children) => msg(4, msg(8, msg(id, ...children)));
-        const address = msg(15, msg(1, region), msg(2, country), msg(3, "Taiwan"), msg(6, title));
-        const formatted = Buffer.concat([msg(11, title), msg(11, suffix), address]);
-        return Buffer.concat([
-            component(1, msg(10, msg(3, title))),
-            component(2, msg(1, dbl(1, 25.04), dbl(2, 121.56)), msg(4, msg(1, zone))),
-            component(5, msg(1, msg(3, formatted))),
-            component(31, msg(1, msg(101, msg(1, title), msg(2, formatted), msg(100, msg(1, title), msg(9, suffix))))),
-            msg(91, "中央氣象署 + Apple Weather"),
-            msg(92, "Taiwan China"),
-        ]);
-    };
-    const input = city("Taibei", "Taiwan China", "Asia/Shanghai", "CN", "China");
-    const expected = city("Taipei", "Taiwan", "Asia/Taipei", "TW", "Taiwan");
+// Diagnostic captures showed both of these formatted fields in a result at 10.2.
+// The network result need not include the address and point from the local cache.
+function display({ title = "Taibei", suffix = "Taiwan China", opaque = true } = {}) {
+    const component = (id, ...children) => msg(4, msg(8, msg(id, ...children)));
+    const formatted = Buffer.concat([msg(11, title), msg(11, suffix)]);
+    return Buffer.concat([component(31, msg(1, msg(101, msg(1, title), msg(2, formatted), msg(100, msg(1, title), msg(9, suffix))))), ...(opaque ? [msg(91, "中央氣象署 + Apple Weather"), msg(92, "Taiwan China"), msg(93, "Taibei,Taiwan,China")] : [])]);
+}
+function frame(input) {
+    const header = Buffer.alloc(10);
+    header.writeUInt16BE(1);
+    header.writeUInt32BE(37, 2);
+    header.writeUInt32BE(input.length, 6);
+    return Buffer.concat([header, input]);
+}
+const enveloped = (...places) => frame(Buffer.concat(places.map(x => msg(10, msg(2, x)))));
+test("only the three formatted address labels change in a full Taipei record", () => {
     const h = harness();
-    unchanged(h.start());
-    assert.deepEqual(Buffer.from(h.end(msg(3, input)).body), msg(3, expected));
-    unchanged(h.start());
-    unchanged(h.end(msg(3, expected)));
-    unchanged(h.start({ body: msg(1, "com.apple.Maps") }));
-    unchanged(h.end(msg(3, input)));
+    const full = suffix => Buffer.concat([place({ suffix }), display({ suffix })]);
+    h.start();
+    const out = h.end(full("Taiwan China"));
+    assert.deepEqual(Buffer.from(out.body), full("Taiwan"));
+    h.start();
+    unchanged(h.end(full("Taiwan")));
+    h.start({ body: msg(1, "com.apple.Maps") });
+    unchanged(h.end(full("Taiwan China")));
+});
+test("ARPC v1 weather replies preserve original city spelling, region, time zone, nearby results and attribution", () => {
+    for (const title of ["Taibei", "Taipei", "臺北市", "台北市"]) {
+        const h = harness();
+        const other = display({ title: "Other" });
+        const input = enveloped(other, display({ title }), place({ title }));
+        const expected = enveloped(other, display({ title, suffix: "Taiwan" }), place({ title, suffix: "Taiwan" }));
+        h.start();
+        const result = h.end(input);
+        const actual = Buffer.from(result.body);
+        assert.deepEqual(actual, expected);
+        assert.deepEqual(actual.subarray(0, 6), input.subarray(0, 6));
+        assert.equal(actual.readUInt32BE(6), actual.length - 10);
+        h.start();
+        unchanged(h.end(actual));
+        h.start({ body: msg(1, "com.apple.Maps") });
+        unchanged(h.end(input));
+    }
+});
+
+test("ARPC length and protobuf lengths are rebuilt across varint boundaries", () => {
+    const pack = (n, suffix) => frame(msg(10, msg(2, display({ suffix, opaque: false }), msg(90, Buffer.alloc(n, 85)))));
+    for (const n of [0, 42, 60, 70, 80, 90, 100, 16290, 16304, 16315, 16335]) {
+        const h = harness();
+        h.start();
+        const expected = pack(n, "Taiwan");
+        const out = h.end(pack(n, "Taiwan China"));
+        assert.deepEqual(Buffer.from(out.body), expected);
+    }
+});
+test("misframed, compressed, unrelated or ambiguous response records pass through", () => {
+    const input = enveloped(display());
+    const unsupported = Buffer.from(input);
+    unsupported.writeUInt16BE(2);
+    const wrongSize = Buffer.from(input);
+    wrongSize.writeUInt32BE(input.length, 6);
+    const valid = msg(10, msg(2, display()));
+    for (const body of [
+        unsupported,
+        wrongSize,
+        input.subarray(0, -1),
+        Buffer.concat([input, Buffer.from([0])]),
+        frame(Buffer.concat([Buffer.from("bv41"), valid])),
+        frame(msg(7, msg(2, display()))),
+        frame(msg(10, msg(7, display()))),
+        frame(msg(10, msg(2, display({ title: "Tainan" })))),
+        frame(Buffer.concat([valid, Buffer.from([0xff])])),
+        enveloped(Buffer.concat([place({ lat: 31 }), display()])),
+        enveloped(Buffer.concat([place({ country: "US" }), display()])),
+        enveloped(Buffer.concat([place({ title: "Other" }), display()])),
+        Buffer.concat([Buffer.alloc(9), valid]),
+    ]) {
+        const h = harness();
+        h.start();
+        unchanged(h.end(body));
+    }
 });
