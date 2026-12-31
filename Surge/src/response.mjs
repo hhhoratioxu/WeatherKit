@@ -1,11 +1,11 @@
 import { ByteBuffer } from "flatbuffers";
 import WeatherKit from "../../src/class/WeatherKit.mjs";
 import database from "../../src/function/database.mjs";
-import setENV from "../../src/function/setENV.mjs";
-import parseWeatherKitURL from "../../src/function/parseWeatherKitURL.mjs";
 import mergeAvailability from "../../src/function/mergeWeatherKitAvailability.mjs";
-import { changes, selected, same } from "./products.mjs";
+import parseWeatherKitURL from "../../src/function/parseWeatherKitURL.mjs";
+import setENV from "../../src/function/setENV.mjs";
 import { failure } from "./log.mjs";
+import { changes, report, same, selected } from "./products.mjs";
 
 const stale = /^(?:content-length|content-encoding|etag|last-modified|content-md5|digest|content-digest|repr-digest|cache-control|expires|age)$/i;
 const jsonLimit = 4 * 1024 * 1024;
@@ -76,12 +76,16 @@ async function processResponse(request, response) {
     );
     if (!Object.keys(patch).length) return {};
     if (!json) {
-        const output = processor.encode(buffer, patch);
+        const compiled = new Set();
+        const output = processor.encode(buffer, patch, compiled);
+        report(patch, body, context, compiled);
         // An unsuccessful compile returns a view of the original arena.
         if (output.buffer === input.buffer && output.byteOffset === input.byteOffset && output.byteLength === input.byteLength) return {};
         return changed(response, output);
     }
+    const original = { airQuality: body.airQuality };
     const text = JSON.stringify(Object.assign(body, patch));
+    report(patch, original, context);
     return changed(response, binary ? new TextEncoder().encode(text) : text);
 }
 

@@ -20,3 +20,7 @@ export function failure() {
     if (Console.logLevel !== "OFF") console.log("WeatherKit · 处理失败，保留原始数据");
     $done({});
 }
+
+export function settingWarning(name, reason) {
+    if (!["OFF", "ERROR"].includes(Console.logLevel)) console.log("WeatherKit · " + labels[name] + " · " + reason);
+}

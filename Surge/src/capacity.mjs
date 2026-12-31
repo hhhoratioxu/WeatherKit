@@ -11,3 +11,13 @@ export function rootCapacity(dictionary, schemaSlots) {
     }
     return Math.ceil(bytes / 8) * 8;
 }
+
+// Reserve the usual space for a full series once. Bound the initial reservation
+// for unusually long arrays and let the normal grow path handle richer records.
+export function productCapacity(name, data) {
+    let size = 0;
+    if (name === "forecastHourly") size = 576 + (data.hours?.length ?? 0) * 80;
+    if (name === "forecastDaily") size = 512 + (data.days?.length ?? 0) * 192;
+    if (name === "forecastNextHour") size = 448 + (data.minutes?.length ?? 0) * 24;
+    return Math.max(1024, Math.min(32768, size));
+}

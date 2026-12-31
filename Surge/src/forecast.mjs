@@ -32,14 +32,17 @@ export function mergeSeries(apple, updates) {
     return result;
 }
 
-export async function forecast(product, daily, provider, env) {
+export async function forecast(product, daily, provider, env, outcome) {
     const key = daily ? "days" : "hours";
     const rows = product?.[key];
     if (!Array.isArray(rows) || !rows.length) return;
     const fresh = provider === "QWeather" ? await (daily ? env.qWeather.Daily() : env.qWeather.Hourly()) : await (daily ? env.colorfulClouds.Daily(rows.length, rows[0]?.forecastStart) : env.colorfulClouds.ForecastHourly(rows.length, rows[0]?.forecastStart));
     if (!fresh?.metadata || fresh.metadata.temporarilyUnavailable) return;
     const series = mergeSeries(rows, fresh[key]);
-    if (!series) return;
+    if (!series) {
+        if (fresh[key]?.length) outcome.reason = "时间不匹配，沿用 Apple";
+        return;
+    }
     const metadata = { ...product.metadata, ...fresh.metadata };
     metadata.providerLogo ||= providerNameToLogo(metadata.providerName, env.version);
     return { ...product, metadata, [key]: series };

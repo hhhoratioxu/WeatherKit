@@ -1,15 +1,16 @@
 // This build never writes the shared templates, src, or any standard release asset.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { rollup } from "rollup";
 import alias from "@rollup/plugin-alias";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import terser from "@rollup/plugin-terser";
 import { walk } from "estree-walker";
+import { rollup } from "rollup";
+import { adapt, replaceOnce } from "./compile.mjs";
 
-export const version = "4.1.1-surge.pre.2";
+export const version = "4.1.1-surge.pre.3";
 const pinned = "b090f2e29d0b712e9890c7f5ecf7d0ec874ac47d53e31cd6083a88d847f642f9";
 const original = "https://github.com/NSRingo/WeatherKit/releases/download/v4.1.1/";
 const release = "https://github.com/hhhoratioxu/WeatherKit/releases/download/v" + version + "/";
@@ -32,11 +33,14 @@ assert.ok(moduleText.includes('Storage:"PersistentStore"'));
 
 // Export the original provider logic only inside this Rollup graph. Remove upstream
 // diagnostics at the call site, before they can stringify settings and payloads.
-const surgeOnly = {
+const surgeOnly = target => ({
     name: "surge-only",
     transform(code, id) {
         if (id.includes("/Surge/src/") || !/\.[cm]?js$/.test(id)) return;
+        code = adapt(code, id, target, input => this.parse(input));
         if (id.endsWith("/src/process/Response.mjs")) {
+            // Provider fallbacks carry a logo and URL even after a failed fetch.
+            code = replaceOnce(code, "if (newWeatherAlerts?.metadata) {", "if (newWeatherAlerts?.metadata && newWeatherAlerts.alerts?.length) {");
             code += "\nexport { InjectAirQuality, InjectCurrentWeather, InjectForecastNextHour, InjectWeatherAlerts };\n";
         }
         if (id.endsWith("/@nsnanocat/util/getStorage.mjs")) {
@@ -52,7 +56,12 @@ const surgeOnly = {
             // their builders unchanged. Fail on a dependency layout change.
             const anchor = "const builder = new Builder();\n\t\tconst arenaOffsets = new Map();";
             assert.equal(code.split(anchor).length, 2);
-            code = "import { rootCapacity } from " + JSON.stringify(resolve("Surge/src/capacity.mjs")) + ";\n" + code.replace(anchor, anchor.replace("new Builder()", "new Builder(rootCapacity(dictionary, schemaSlotCount))"));
+            // A product can fail even when another compiles. Only log names
+            // that were compiled AND included in the returned response.
+            code = replaceOnce(code, "encode(byteBuffer = undefined, patch = {})", "encode(byteBuffer = undefined, patch = {}, compiledNames)");
+            code = replaceOnce(code, "compiled.set(field.id, { bytes, tablePosition });", "compiled.set(field.id, { bytes, tablePosition }); compiledNames?.add(name);");
+            code = replaceOnce(code, "const builder = new Builder();\n\t\t\t\tconst tableOffset", "const builder = new Builder(productCapacity(name, data));\n\t\t\t\tconst tableOffset");
+            code = "import { rootCapacity, productCapacity } from " + JSON.stringify(resolve("Surge/src/capacity.mjs")) + ";\n" + code.replace(anchor, anchor.replace("new Builder()", "new Builder(rootCapacity(dictionary, schemaSlotCount))"));
         }
         if (!/\b[Cc]onsole\b/.test(code)) return code;
         const ranges = [];
@@ -68,12 +77,12 @@ const surgeOnly = {
         for (const [start, end] of ranges.reverse()) code = code.slice(0, start) + "(void 0)" + code.slice(end);
         return code;
     },
-};
+});
 await mkdir(dist, { recursive: true });
 for (const target of ["request", "response"]) {
     const bundle = await rollup({
         input: "Surge/src/" + target + ".mjs",
-        plugins: [surgeOnly, alias({ entries: [{ find: "@nsringo/weatherkit", replacement: resolve("node_modules/@nsringo/weatherkit/dist/index.js") }] }), nodeResolve(), terser({ compress: { passes: 2 } })],
+        plugins: [surgeOnly(target), alias({ entries: [{ find: "@nsringo/weatherkit", replacement: resolve("node_modules/@nsringo/weatherkit/dist/index.js") }] }), nodeResolve(), terser({ compress: { passes: 2 } })],
     });
     try {
         await bundle.write({
