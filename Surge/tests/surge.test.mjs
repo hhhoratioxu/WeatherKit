@@ -14,7 +14,9 @@ test("module uses six pinned Surge hooks; no new MITM hosts or global WeatherKit
         assert.ok(hook.includes("https://github.com/hhhoratioxu/WeatherKit/releases/download/v" + version + "/" + type + ".surge.bundle.js,"));
         assert.ok(hook.includes('Storage="{{{Storage}}}"'));
     }
-    assert.equal(defaults.Storage, "Argument");
+    assert.equal(defaults.Storage, "PersistentStore");
+    assert.match(moduleText, /默认使用 PersistentStore/);
+    assert.doesNotMatch(moduleText, /默认优先使用模块参数/);
     assert.equal(defaults.LogLevel, "WARN");
     assert.match(moduleText, /^hostname = %APPEND% weatherkit\.apple\.com, nsringo\.github\.io$/m);
 });
@@ -70,12 +72,12 @@ for (const f of suite()) {
             if (f.mode !== "text") assert.equal(out.wire, "Uint8Array");
         }
         if (f.names.includes("airQuality")) {
-            const scale = { PersistentStore: "UBA", database: "EU.EAQI" }[type] ?? "EPA_NowCast";
+            const scale = f.saved ? ({ Argument: "EPA_NowCast", database: "EU.EAQI" }[type] ?? "UBA") : "EPA_NowCast";
             assert.equal(value.airQuality.scale, scale);
             if (scale === "EPA_NowCast") assert.equal(value.airQuality.index, 66);
         }
         if (f.names.includes("currentWeather")) assert.equal(value.currentWeather.temperature, 27);
-        if (type === "missing") {
+        if (f.names.includes("forecastNextHour")) {
             assert.ok(value.forecastNextHour.minutes.length > 0);
             assert.deepEqual(out.calls, ["minutely"]);
         }
@@ -91,7 +93,7 @@ for (const f of suite()) {
 
 for (const level of ["ALL", "DEBUG", "INFO", "WARN", "ERROR", "OFF"]) {
     test("allowlisted diagnostics at " + level, async () => {
-        const f = { ...fixture("json", "aq", { LogLevel: level }), saved: true };
+        const f = { ...fixture("json", "aq", { LogLevel: level, Storage: "Argument" }), saved: true };
         for (const request of [false, true]) {
             const value = await run({ ...f, request }, true);
             assert.doesNotMatch(value.logs, /WK_PRIVATE|31\.25|121\.5|\bToken\b|https?:/);
@@ -100,13 +102,13 @@ for (const level of ["ALL", "DEBUG", "INFO", "WARN", "ERROR", "OFF"]) {
         }
     });
 }
-test("WebView lexical input and missing Storage preserve module precedence", async () => {
-    const f = fixture("json", "aq");
-    f.saved = true;
-    f.argument = f.argument.replace('&Storage="Argument"', "");
-    const result = await run(f, true);
-    assert.equal(decode(f, result.bytes).airQuality.scale, "EPA_NowCast");
-});
+for (const f of suite().filter(f => f.name.startsWith("stored-json-"))) {
+    test("WebView local argument binding · " + f.name, async () => {
+        const result = await run(f, true);
+        const expected = f.name.endsWith("-Argument") ? "EPA_NowCast" : f.name.endsWith("-database") ? "EU.EAQI" : "UBA";
+        assert.equal(decode(f, result.bytes).airQuality.scale, expected);
+    });
+}
 test("treat malformed input, errors, partial content, and HEAD as pass-through", async () => {
     const f = fixture("json", "aq");
     for (const extra of [{ status: 304 }, { status: 206 }, { status: 503 }, { method: "HEAD" }, { bytes: "" }, { bytes: "W10=" }, { headers: { "Content-Type": "text/html" } }, { url: f.url.replace("weatherkit.apple.com", "example.org") }]) {

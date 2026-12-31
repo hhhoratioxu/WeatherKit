@@ -9,7 +9,7 @@ import { nodeResolve } from "@rollup/plugin-node-resolve";
 import terser from "@rollup/plugin-terser";
 import { walk } from "estree-walker";
 
-export const version = "4.1.1-surge.pre.1";
+export const version = "4.1.1-surge.pre.2";
 const pinned = "b090f2e29d0b712e9890c7f5ecf7d0ec874ac47d53e31cd6083a88d847f642f9";
 const original = "https://github.com/NSRingo/WeatherKit/releases/download/v4.1.1/";
 const release = "https://github.com/hhhoratioxu/WeatherKit/releases/download/v" + version + "/";
@@ -20,15 +20,15 @@ assert.equal(createHash("sha256").update(upstream).digest("hex"), pinned, "Base 
 const moduleText = upstream
     .toString()
     .replace(/^#!name = .*/m, "#!name = WeatherKit (Surge PRE)")
-    .replace(/^#!desc = /m, "#!desc = Surge 独立预览版 · 默认优先使用模块参数。请勿与其他 WeatherKit 模块同时启用。\\n")
+    .replace(/^#!desc = /m, "#!desc = Surge 独立预览版 · 默认优先使用偏好面板或 BoxJs。请勿与其他 WeatherKit 模块同时启用。\\n")
     .replace(/^#!version = .*/m, "#!version = " + version)
     .replace(/^#!date = .*\n/m, "")
-    .replace('Storage:"PersistentStore"', 'Storage:"Argument"')
-    .replace("默认使用 PersistentStore，未设置的选项依次使用模块参数和脚本默认值。", "默认优先使用模块参数，选择 PersistentStore 可优先使用偏好面板或 BoxJs。")
     .replaceAll(original + "request.bundle.js", release + "request.surge.bundle.js")
     .replaceAll(original + "response.bundle.js", release + "response.surge.bundle.js");
 assert.equal(moduleText.split(release).length, 7);
-assert.ok(moduleText.includes('Storage:"Argument"') && !moduleText.includes("默认使用 PersistentStore"));
+const argumentLines = text => text.split("\n").filter(line => line.startsWith("#!arguments"));
+assert.deepEqual(argumentLines(moduleText), argumentLines(upstream.toString()), "Keep upstream defaults and argument descriptions");
+assert.ok(moduleText.includes('Storage:"PersistentStore"'));
 
 // Export the original provider logic only inside this Rollup graph. Remove upstream
 // diagnostics at the call site, before they can stringify settings and payloads.
@@ -43,7 +43,9 @@ const surgeOnly = {
             // WebView hosts may keep an immutable, unparsed local $argument.
             const signature = "function getStorage(key, names, database) {";
             assert.ok(code.includes(signature));
-            code = code.replace(signature, signature + '\nconst $argument = globalThis.$argument; if (!$argument.Storage) $argument.Storage = "Argument";');
+            // Use normalized input. The upstream merger already gives persisted
+            // settings priority when Storage is absent or empty.
+            code = code.replace(signature, signature + "\nconst $argument = globalThis.$argument;");
         }
         if (id.endsWith("/@nsnanocat/flatbuffer-root/src/FlatBufferRootProcessor.mjs")) {
             // Only the final assembly knows all arena lengths. Keep the codecs and

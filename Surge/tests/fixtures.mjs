@@ -228,8 +228,15 @@ export function suite() {
     }
     const aq = fixture("json", "aq");
     for (const mode of ["body", "bodyBytes", "offset", "arrayBuffer"]) all.push({ ...aq, name: "aq-" + mode, mode });
-    for (const Storage of ["Argument", "PersistentStore", "database"]) {
-        all.push({ ...fixture("json", "aq", { Storage }), saved: true, name: "stored-" + Storage });
+    // A saved UBA setting conflicts with WAQI_InstantCast_US in the module.
+    // Exercise the actual default, old subscriptions without Storage and explicit modes.
+    for (const format of ["json", "v2", "v3"]) {
+        for (const mode of ["default", "missing", "blank", "Argument", "PersistentStore", "database"]) {
+            const options = ["default", "missing"].includes(mode) ? {} : { Storage: mode === "blank" ? "" : mode };
+            const f = fixture(format, "aq", options);
+            if (mode === "missing") f.argument = f.argument.replace(/&Storage="[^"]*"/, "");
+            all.push({ ...f, saved: true, name: "stored-" + format + "-" + mode });
+        }
     }
     for (const status of [304, 204, 200, 503]) all.push({ ...fixture("v3", "aq"), name: "empty-" + status, status, mode: "absent" });
     all.push(

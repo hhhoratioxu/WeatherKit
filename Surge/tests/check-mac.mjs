@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), "WeatherKit-Surge-"));
 try {
     const variants = [
         {},
-        { Storage: "PersistentStore" },
+        { Storage: "Argument" },
         { Storage: "database" },
         { "AirQuality.Calculate.Algorithm": "WAQI_InstantCast_US", LogLevel: "INFO" },
         { DataSets: "forecastHourly,forecastDaily", "Weather.Provider": "QWeather" },

@@ -48,7 +48,7 @@ const matrix = [
 ];
 for (let j = 0; j < 6; j++)
     for (const [format, scenario] of matrix) {
-        const f = fixture(format, scenario, { LogLevel: "WARN", Storage: "Argument" });
+        const f = fixture(format, scenario, { LogLevel: "WARN" });
         f.name += ":" + j;
         f.repeat = 12;
         for (const side of j % 2 ? ["pre", "base"] : ["base", "pre"]) add(f, side);
